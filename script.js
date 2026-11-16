@@ -615,14 +615,13 @@ function createMission() {
 }
 
 function showMissionMessage() {
-  if (!message || !mission) return;
+  if (!mission) return;
+  if (turnPlayerIndex !== myPlayerIndex) return;
 
-  if (!hasLocalProduct) {
-    // 荷物を持っていない時の案内
-    message.textContent = "🏪 まずはお店マスに止まって、鳥取の特産品を仕入れよう！（仕入れると配達先が決まるよ！）";
+  if (!playerState.hasProduct || !playerState.product) {
+    setMessageWithTap(`📋 買付依頼：${mission.destinationArea}の「${mission.destination}」が特産品を求めているよ！お店で仕入れて届けよう！【報酬: ${mission.reward.toLocaleString()}円】`, null);
   } else {
-    // 荷物を持っている時の案内
-    message.textContent = `🚚 配達中！ 『${currentProduct.name}』を ${mission.destinationArea}・${mission.destination}（${mission.destinationNodeId + 1}番マス）へ届けよう！【報酬: ${mission.reward.toLocaleString()}円】`;
+    setMessageWithTap(`🚚 配達中！ 『${playerState.product.name}』を ${mission.destinationArea}の「${mission.destination}」へ届けよう！【報酬: ${mission.reward.toLocaleString()}円】`, null);
   }
 }
 
