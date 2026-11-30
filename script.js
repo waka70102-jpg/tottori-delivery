@@ -10,15 +10,25 @@ const messageText = document.getElementById("messageText");
 const tapHint = document.getElementById("tapHint");
 const diceBtn = document.getElementById("diceBtn");
 const cardBtn = document.getElementById("cardBtn");
-const nodeCounter = document.getElementById("nodeCounter");
 
 const titleScreen = document.getElementById("titleScreen");
 const startGameBtn = document.getElementById("startGameBtn");
-const multiMenuBtn = document.getElementById("multiMenuBtn");
+const roomMenuBtn = document.getElementById("roomMenuBtn");
 const howtoBtn = document.getElementById("howtoBtn");
 const zukanBtn = document.getElementById("zukanBtn");
+const diffBtns = document.querySelectorAll(".diff-btn");
 
-const multiScreen = document.getElementById("multiScreen");
+const playerRankTitle = document.getElementById("playerRankTitle");
+const zukanProgressText = document.getElementById("zukanProgressText");
+const totalDeliverText = document.getElementById("totalDeliverText");
+
+const roomScreen = document.getElementById("roomScreen");
+const roomCloseBtn = document.getElementById("roomCloseBtn");
+const roomReturnBtn = document.getElementById("roomReturnBtn");
+const roomCodeDisplay = document.getElementById("roomCodeDisplay");
+const regenRoomCodeBtn = document.getElementById("regenRoomCodeBtn");
+const startRoomGameBtn = document.getElementById("startRoomGameBtn");
+const roomBotDiffSelect = document.getElementById("roomBotDiffSelect");
 
 const howtoScreen = document.getElementById("howtoScreen");
 const howtoCloseBtn = document.getElementById("howtoCloseBtn");
@@ -31,25 +41,28 @@ const zukanGrid = document.getElementById("zukanGrid");
 
 const gameHud = document.getElementById("gameHud");
 const hudTitleBar = document.getElementById("hudTitleBar");
+const hudHomeBtn = document.getElementById("hudHomeBtn");
 const hudToggleBtn = document.getElementById("hudToggleBtn");
+const hudRoomLabel = document.getElementById("hudRoomLabel");
 
 const turnDisplay = document.getElementById("turnDisplay");
+const activePlayerDisplay = document.getElementById("activePlayerDisplay");
 const vehicleDisplay = document.getElementById("vehicleDisplay");
 const moneyDisplay = document.getElementById("moneyDisplay");
 const productDisplay = document.getElementById("productDisplay");
 const itemStatusDisplay = document.getElementById("itemStatusDisplay");
-const myPlayerLabel = document.getElementById("myPlayerLabel");
-const rewardDisplay = document.getElementById("rewardDisplay");
 
-const botLabels = [
-  document.getElementById("botLabel0"),
-  document.getElementById("botLabel1"),
-  document.getElementById("botLabel2")
+const playerLabels = [
+  document.getElementById("playerLabel0"),
+  document.getElementById("playerLabel1"),
+  document.getElementById("playerLabel2"),
+  document.getElementById("playerLabel3")
 ];
-const botDisplays = [
-  document.getElementById("botDisplay0"),
-  document.getElementById("botDisplay1"),
-  document.getElementById("botDisplay2")
+const playerDisplays = [
+  document.getElementById("playerDisplay0"),
+  document.getElementById("playerDisplay1"),
+  document.getElementById("playerDisplay2"),
+  document.getElementById("playerDisplay3")
 ];
 
 const shopScreen = document.getElementById("shopScreen");
@@ -87,7 +100,7 @@ if (!canvas || !ctx) {
 }
 
 // ========================================
-// 2. 基本定数・データ
+// 2. 基本定数・Bot難易度・全16特産品データ・クイズ16問
 // ========================================
 const TOTAL_NODES = 69;
 const MAX_TURNS = 20;
@@ -95,9 +108,41 @@ const BRANCH_INDICES = [8, 18, 28, 39, 50, 60];
 const SHORTCUT_LENGTH = 5;
 const MILKY_WAY_LENGTH = 10;
 
-// 境港を左上端（47番マス）へ配置
+const STORAGE_KEY = "tottori_delivery_save_v1";
+
+const BOT_DIFFICULTY_CONFIG = {
+  easy: {
+    label: "🌱やさしい",
+    buyChance: 0.45,
+    deliverChance: 0.20,
+    upgradeBuffer: 1500,
+    preferHighReward: false,
+    bonusDice: 0
+  },
+  normal: {
+    label: "🔥ふつう",
+    buyChance: 0.75,
+    deliverChance: 0.35,
+    upgradeBuffer: 500,
+    preferHighReward: false,
+    bonusDice: 0
+  },
+  hard: {
+    label: "👑むずかしい",
+    buyChance: 0.95,
+    deliverChance: 0.55,
+    upgradeBuffer: 100,
+    preferHighReward: true,
+    bonusDice: 1
+  }
+};
+
 const GARAGE_SPOT_MAP = {
-  0: "鳥取駅", 16: "道の駅 琴の浦", 28: "倉吉駅", 47: "境港", 51: "米子駅"
+  0: "鳥取駅",
+  28: "倉吉駅",
+  45: "境港",
+  48: "米子駅",
+  60: "道の駅 琴の浦"
 };
 
 const VEHICLE_DATA = [
@@ -111,83 +156,235 @@ const TOTTORI_QUIZZES = [
   { question: "鳥取県で特に有名な、甘くてジューシーな梨の品種はどれ？", options: ["1. 二十世紀梨", "2. 幸水", "3. 豊水"], answer: 1 },
   { question: "「ゲゲゲの鬼太郎」の作者・水木しげる先生の出身地として有名な境港市の通りは？", options: ["1. コナンロード", "2. 水木しげるロード", "3. 鬼太郎ロード"], answer: 2 },
   { question: "鳥取県の中部にある、レトロな赤い瓦の建物が並ぶ有名な観光地は？", options: ["1. 白壁土蔵群", "2. 出雲大社", "3. 大山阿夫利神社"], answer: 1 },
-  { question: "鳥取県の名物ラーメンで、牛の骨から出汁をとる独特のラーメンは？", options: ["1. 牛骨ラーメン", "2. 高山ラーメン", "3. 喜多方ラーメン"], answer: 1 }
+  { question: "鳥取県の名物ラーメンで、牛の骨から出汁をとる独特のラーメンは？", options: ["1. 牛骨ラーメン", "2. 高山ラーメン", "3. 喜多方ラーメン"], answer: 1 },
+  { question: "鳥取市などで昔から食べられている、魚のすり身と豆腐を混ぜて作る名物は？", options: ["1. とうふちくわ", "2. さつま揚げ", "3. はんぺん"], answer: 1 },
+  { question: "鳥取砂丘の近くで栽培されている、シャキシャキ食感の有名な野菜は？", options: ["1. 砂丘らっきょう", "2. 玉ねぎ", "3. にんにく"], answer: 1 },
+  { question: "中国地方で一番高い山で、「伯耆富士（ほうきふじ）」とも呼ばれる山は？", options: ["1. 大山（だいせん）", "2. 氷ノ山", "3. 三徳山"], answer: 1 },
+  { question: "鳥取県が夜空の美しさからPRしている別名は「何県」？", options: ["1. 星取県", "2. 月見県", "3. 銀河県"], answer: 1 },
+  { question: "倉吉市の伝統的なお団子で、3色のあんこ（白・緑・小豆）が特徴のお菓子は？", options: ["1. 打吹公園だんご", "2. 吉備団子", "3. ずんだ餅"], answer: 1 },
+  { question: "鳥取県中部（北栄町など）で栽培される、粘りが強くて甘いブランド長芋は？", options: ["1. ねばりっこ", "2. 自然薯", "3. 大和芋"], answer: 1 },
+  { question: "境港などで冬に水揚げされる、赤いタグが目印の高級ブランドカニは？", options: ["1. 松葉ガニ", "2. タラバガニ", "3. 毛ガニ"], answer: 1 },
+  { question: "鳥取県が全国トップクラスの生産量を誇る、パッケージのバラの花が有名な牛乳は？", options: ["1. 大山白バラ牛乳", "2. 阿蘇牛乳", "3. 六甲牛乳"], answer: 1 },
+  { question: "北栄町出身の漫画家・青山剛昌先生の代表作といえば何？", options: ["1. 名探偵コナン", "2. ドラえもん", "3. ワンピース"], answer: 1 },
+  { question: "三朝町にある、世界屈指のラドン含有量を誇る有名な温泉地は？", options: ["1. 三朝温泉", "2. 皆生温泉", "3. 岩井温泉"], answer: 1 },
+  { question: "神話「因幡の白うさぎ」の舞台となった、鳥取市の美しい海岸は？", options: ["1. 白兎海岸", "2. 浦富海岸", "3. 弓ヶ浜"], answer: 1 }
 ];
 
+// 全16種類の特産品マスター（画像パス・公式紹介リンク・豆知識付き）
 const ALL_PRODUCTS_MASTER = [
-  { id: "pudding", name: "砂プリン", icon: "🍮", desc: "【東部】砂丘の砂をイメージした特製粉末カラメルで味わう大人気プリン！" },
-  { id: "pear", name: "二十世紀梨", icon: "🍐", desc: "【東部】みずみずしさとシャキシャキ感が自慢の鳥取を代表する和梨。" },
-  { id: "rabbit", name: "因幡の白うさぎ", icon: "🐇", desc: "【東部】山陰名菓！かわいいうさぎの形をした焼き饅頭。" },
-  { id: "watermelon", name: "北栄町のすいか", icon: "🍉", desc: "【中部】大栄すいかとして全国的にも有名な甘くて大粒のすいか。" },
-  { id: "ramen", name: "牛骨ラーメン", icon: "🍜", desc: "【中部】牛骨からとった香ばしいスープと澄んだコクが絶品のラーメン。" },
-  { id: "crab", name: "松葉ガニ", icon: "🦀", desc: "【西部】境港で水揚げされる冬の味覚の王者！旨味が詰まった最高級品。" },
-  { id: "negi", name: "白ネギ", icon: "🥬", desc: "【西部】弓ヶ浜半島で育てられた甘くシャキシャキしたネギ。" },
-  { id: "milk", name: "大山白バラ牛乳", icon: "🥛", desc: "【西部】自然豊かな大山麓で育まれたフレッシュな白バラ牛乳。" }
+  {
+    id: "pudding", name: "砂プリン", icon: "🍮", area: "東部",
+    img: "img/pudding.jpg",
+    url: "https://www.tottori-guide.jp/gourmet/search/?keyword=%E7%A0%82%E3%83%97%E3%83%AA%E3%83%B3",
+    desc: "【東部・鳥取市】鳥取砂丘の砂をイメージした特製粉末カラメルをかけて食べる大人気プリン！なめらかな食感とジャリッとしたカラメルが絶妙。"
+  },
+  {
+    id: "pear", name: "二十世紀梨", icon: "🍐", area: "東部",
+    img: "img/pear.jpg",
+    url: "https://www.tottori-guide.jp/gourmet/search/?keyword=%E4%BA%8C%E5%8D%81%E4%B8%96%E7%B4%80%E6%A2%A8",
+    desc: "【東部・全域】みずみずしい果汁とシャキシャキした歯ざわりが自慢の鳥取県を代表する青梨。明治時代から大切に育てられています。"
+  },
+  {
+    id: "rabbit", name: "因幡の白うさぎ", icon: "🐇", area: "東部",
+    img: "img/rabbit.jpg",
+    url: "https://www.tottori-guide.jp/gourmet/search/?keyword=%E5%9B%A0%E5%B9%A1%E3%81%AE%E7%99%BD%E3%81%86%E3%81%95%E3%81%8E",
+    desc: "【東部・鳥取市】神話「因幡の白うさぎ」から生まれた山陰銘菓！地元産バターを使った香ばしい生地と上品な黄身餡が特徴。"
+  },
+  {
+    id: "rakkyo", name: "砂丘らっきょう", icon: "🧅", area: "東部",
+    img: "img/rakkyo.jpg",
+    url: "https://www.tottori-guide.jp/gourmet/search/?keyword=%E3%82%89%E3%81%A3%E3%81%8D%E3%82%87%E3%81%86",
+    desc: "【東部・鳥取市】鳥取砂丘の砂地で育つため、色白で繊維が細かくシャキシャキ感が抜群！甘酢漬けやカレーのお供に大人気。"
+  },
+  {
+    id: "chikuwa", name: "とうふちくわ", icon: "🍢", area: "東部",
+    img: "img/chikuwa.jpg",
+    url: "https://www.tottori-guide.jp/gourmet/search/?keyword=%E3%81%A8%E3%81%86%E3%81%B5%E3%81%A1%E3%81%8F%E3%82%8F",
+    desc: "【東部・鳥取市/八頭】木綿豆腐と白身魚のすり身を約7：3で混ぜて蒸し上げたヘルシーな郷土料理。江戸時代から親しまれています。"
+  },
+  {
+    id: "watermelon", name: "北栄町のすいか", icon: "🍉", area: "中部",
+    img: "img/watermelon.jpg",
+    url: "https://www.tottori-guide.jp/gourmet/search/?keyword=%E3%81%99%E3%81%84%E3%81%8B",
+    desc: "【中部・北栄町】「大栄すいか」として全国的にも有名な大玉すいか！火山灰土の畑で育ち、シャリッとした食感と高い糖度が自慢。"
+  },
+  {
+    id: "ramen", name: "牛骨ラーメン", icon: "🍜", area: "中部",
+    img: "img/ramen.jpg",
+    url: "https://www.tottori-guide.jp/gourmet/search/?keyword=%E7%89%9B%E9%AA%A8%E3%83%A9%E3%83%BC%E3%83%A1%E3%83%B3",
+    desc: "【中部・倉吉/琴浦】全国でも珍しい牛の骨から出汁をとるご当地ラーメン！香ばしい牛脂の甘みとあっさり醤油スープがクセになります。"
+  },
+  {
+    id: "dango", name: "打吹公園だんご", icon: "🍡", area: "中部",
+    img: "img/dango.jpg",
+    url: "https://www.tottori-guide.jp/gourmet/search/?keyword=%E6%89%93%E5%90%B9%E5%85%AC%E5%9C%92%E3%81%A0%E3%82%93%E3%81%94",
+    desc: "【中部・倉吉市】明治13年創業の老舗銘菓。地元産の餅粉を使った柔らかいお餅を、白餡・小豆餡・抹茶餡の3色で包んだ可愛いお団子。"
+  },
+  {
+    id: "wasabi", name: "関金わさび", icon: "🌿", area: "中部",
+    img: "img/wasabi.jpg",
+    url: "https://www.tottori-guide.jp/gourmet/search/?keyword=%E3%82%8F%E3%81%95%E3%81%B3",
+    desc: "【中部・倉吉市関金】大山山系の清らかな湧水で育てられる西日本最大級のわさび田の名産品。爽やかな香りと甘みのある辛さが特徴。"
+  },
+  {
+    id: "nebarikko", name: "ねばりっこ", icon: "🥔", area: "中部",
+    img: "img/nebarikko.jpg",
+    url: "https://www.tottori-guide.jp/gourmet/search/?keyword=%E3%81%AD%E3%81%B0%E3%82%8A%E3%81%A3%E3%81%93",
+    desc: "【中部・北栄町】鳥取県が開発したオリジナル品種の長芋！普通の長芋より粘りが強く、コクと甘みがあってとろろご飯に最高です。"
+  },
+  {
+    id: "crab", name: "松葉ガニ", icon: "🦀", area: "西部",
+    img: "img/crab.jpg",
+    url: "https://www.tottori-guide.jp/gourmet/search/?keyword=%E6%9D%BE%E8%91%89%E3%82%AC%E3%83%8B",
+    desc: "【西部・境港市】冬の味覚の王者！山陰沖で水揚げされる成長した雄のズワイガニで、ぎっしり詰まった甘い身と濃厚なカニ味噌が絶品。"
+  },
+  {
+    id: "negi", name: "白ネギ", icon: "🥬", area: "西部",
+    img: "img/negi.jpg",
+    url: "https://www.tottori-guide.jp/gourmet/search/?keyword=%E7%99%BD%E3%83%8D%E3%82%AE",
+    desc: "【西部・米子市】弓ヶ浜半島の砂地で育つ名産品。白い部分が長く柔らかで、加熱するとトロッと甘くなるのが特徴です。"
+  },
+  {
+    id: "milk", name: "大山白バラ牛乳", icon: "🥛", area: "西部",
+    img: "img/milk.jpg",
+    url: "https://www.tottori-guide.jp/gourmet/search/?keyword=%E7%99%BD%E3%83%90%E3%83%A9%E7%89%9B%E4%B9%B3",
+    desc: "【西部・琴浦/大山】鳥取県民のソウルドリンク！自然豊かな大山山麓の酪農家が搾った新鮮な生乳で作られる濃厚で美味しい牛乳。"
+  },
+  {
+    id: "okowa", name: "大山おこわ", icon: "🍙", area: "西部",
+    img: "img/okowa.jpg",
+    url: "https://www.tottori-guide.jp/gourmet/search/?keyword=%E5%A4%A7%E5%B1%B1%E3%81%8A%E3%81%93%E3%82%8F",
+    desc: "【西部・大山町】大山の山菜や鶏肉、栗などをもち米と一緒に醤油ベースの出汁で炊き上げた、具だくさんで香り豊かな郷土料理。"
+  },
+  {
+    id: "yokai", name: "妖怪まんじゅう", icon: "👻", area: "西部",
+    img: "img/yokai.jpg",
+    url: "https://www.tottori-guide.jp/gourmet/search/?keyword=%E6%B0%B4%E6%9C%A8%E3%81%97%E3%81%92%E3%82%8B%E3%83%AD%E3%83%BC%E3%83%89",
+    desc: "【西部・境港市】水木しげるロードの人気お土産！鬼太郎や目玉おやじなど、かわいい妖怪たちの形をしたカステラ焼きまんじゅう。"
+  },
+  {
+    id: "tomato", name: "日南トマト", icon: "🍅", area: "西部",
+    img: "img/tomato.jpg",
+    url: "https://www.tottori-guide.jp/gourmet/search/?keyword=%E6%97%A5%E5%8D%97%E7%94%BA",
+    desc: "【西部・日南町】標高の高い日南町の昼夜の寒暖差を活かして育てられる夏秋トマト。実が引き締まり、甘みと酸味のバランスが抜群！"
+  }
 ];
 
 const shopItemsByArea = {
   "東部": [
-    { id: "pudding", name: "砂プリン", icon: "🍮", price: 300, reward: 2000, limitTurns: 3, redRate: 3, desc: "【超デリケート】赤マスダメージ3倍＆3ターン制限" },
-    { id: "pear", name: "二十世紀梨", icon: "🍐", price: 400, reward: 2200, redRate: 2, desc: "【傷つきやすい】赤マスダメージ2倍" },
-    { id: "rabbit", name: "因幡の白うさぎ", icon: "🐇", price: 300, reward: 1800, desc: "【人気のお土産】定番の特産品" }
+    { id: "pudding", name: "砂プリン", icon: "🍮", price: 300, reward: 3600, rewardMult: 1.8, limitTurns: 3, redRate: 3, desc: "【超ハイリスク・報酬1.8倍！】赤マス3倍＆3ターン制限" },
+    { id: "pear", name: "二十世紀梨", icon: "🍐", price: 400, reward: 2500, rewardMult: 1.25, redRate: 2, desc: "【中リスク・報酬1.25倍】赤マスダメージ2倍" },
+    { id: "rabbit", name: "因幡の白うさぎ", icon: "🐇", price: 300, reward: 2000, rewardMult: 1.0, desc: "【安定・標準報酬】リスクなしで堅実に稼げる人気お土産" },
+    { id: "rakkyo", name: "砂丘らっきょう", icon: "🧅", price: 350, reward: 2200, rewardMult: 1.1, ignoreRed: true, desc: "【頑丈・報酬1.1倍】ビン詰めなので赤マスダメージ無効！" },
+    { id: "chikuwa", name: "とうふちくわ", icon: "🍢", price: 250, reward: 1900, rewardMult: 1.0, desc: "【お手軽・標準報酬】安く仕入れられる鳥取の定番グルメ" }
   ],
   "中部": [
-    { id: "watermelon", name: "北栄町のすいか", icon: "🍉", price: 500, reward: 2500, moveBonus: -1, desc: "【重たい】出目が常にマイナス1" },
-    { id: "ramen", name: "牛骨ラーメン", icon: "🍜", price: 450, reward: 2300, limitTurns: 5, expireZero: true, desc: "【スープが命】5ターンで報酬0円" }
+    { id: "watermelon", name: "北栄町のすいか", icon: "🍉", price: 500, reward: 2600, rewardMult: 1.3, moveBonus: -1, desc: "【中リスク・報酬1.3倍】重たくて出目が常にマイナス1" },
+    { id: "ramen", name: "牛骨ラーメン", icon: "🍜", price: 450, reward: 2800, rewardMult: 1.4, limitTurns: 5, expireZero: true, desc: "【ハイリスク・報酬1.4倍】5ターン以内に届けないと報酬0円！" },
+    { id: "dango", name: "打吹公園だんご", icon: "🍡", price: 300, reward: 2000, rewardMult: 1.0, desc: "【安定・標準報酬】3色あんこが人気の倉吉銘菓" },
+    { id: "wasabi", name: "関金わさび", icon: "🌿", price: 400, reward: 2500, rewardMult: 1.25, limitTurns: 4, desc: "【新鮮命・報酬1.25倍】香りが命の4ターン制限！" },
+    { id: "nebarikko", name: "ねばりっこ", icon: "🥔", price: 350, reward: 2200, rewardMult: 1.1, ignoreRed: true, desc: "【頑丈・報酬1.1倍】土付きで丈夫！赤マスダメージ無効" }
   ],
   "西部": [
-    { id: "crab", name: "松葉ガニ", icon: "🦀", price: 800, reward: 3500, desc: "【最高級ロマン】成功で超高額報酬！" },
-    { id: "negi", name: "白ネギ", icon: "🥬", price: 350, reward: 1900, ignoreRed: true, desc: "【頑丈で折れにくい】赤マスダメージ無効" },
-    { id: "milk", name: "大山白バラ牛乳", icon: "🥛", price: 400, reward: 2100, limitTurns: 5, desc: "【新鮮さが命】5ターン以内のスピード配達" }
+    { id: "crab", name: "松葉ガニ", icon: "🦀", price: 800, reward: 3600, rewardMult: 1.6, desc: "【高級・報酬1.6倍】仕入れ値は高いが成功で超高額報酬！" },
+    { id: "negi", name: "白ネギ", icon: "🥬", price: 350, reward: 2100, rewardMult: 1.05, ignoreRed: true, desc: "【鉄壁・報酬1.05倍】頑丈で赤マスダメージを完全無効化！" },
+    { id: "milk", name: "大山白バラ牛乳", icon: "🥛", price: 400, reward: 2800, rewardMult: 1.4, limitTurns: 5, desc: "【ハイリスク・報酬1.4倍】5ターン以内のスピード配達" },
+    { id: "okowa", name: "大山おこわ", icon: "🍙", price: 350, reward: 2300, rewardMult: 1.15, limitTurns: 5, desc: "【温かさ命・報酬1.15倍】5ターン以内の配達で高評価" },
+    { id: "yokai", name: "妖怪まんじゅう", icon: "👻", price: 300, reward: 2000, rewardMult: 1.0, desc: "【安定・標準報酬】境港の大人気お土産！初心者におすすめ" },
+    { id: "tomato", name: "日南トマト", icon: "🍅", price: 350, reward: 2400, rewardMult: 1.2, redRate: 2, desc: "【デリケート・報酬1.2倍】つぶれやすいので赤マス2倍" }
   ]
 };
 
 const NODE_COLORS = {
-  normal: "#ffffff", blue: "#2788ff", red: "#ff5252", shop: "#ffad33", garage: "#9b72cf", branch: "#35b8a0", card: "#ffdf55"
+  normal: "#ffffff",
+  blue: "#007bff",
+  red: "#ff2a2a",
+  shop: "#ff9500",
+  garage: "#8a2be2",
+  branch: "#00bfa5",
+  card: "#ffd000"
 };
 
 const routeAnchors = [
-  [1220, 320], [1280, 300], [1340, 290], [1400, 280], [1450, 280], [1490, 295], [1510, 325], [1510, 365],
-  [1500, 405], [1510, 425], [1495, 445], [1480, 465], [1465, 480], [1445, 485], [1425, 480], [1405, 470],
-  [1380, 475], [1355, 490], [1330, 510], [1300, 530], [1240, 550], [1170, 565], [1100, 575], [1030, 580],
-  [960, 580], [890, 580], [820, 575], [750, 570], [680, 565], [610, 565], [540, 565], [470, 565],
-  [400, 565], [350, 600], [300, 650], [250, 690], [215, 710], [180, 690], [170, 650], [180, 610],
-  [195, 570], [200, 530], [225, 490], [225, 450], [220, 410], [215, 375], [220, 345], [250, 325],
-  [235, 300], [220, 275], [215, 250], [220, 225], [250, 235], [280, 260], [315, 280], [350, 290],
-  [420, 295], [490, 305], [540, 320], [610, 335], [680, 350], [750, 370], [820, 390], [880, 405],
-  [915, 425], [940, 450], [965, 470], [1000, 465], [1035, 445], [1070, 420], [1100, 390], [1135, 365],
-  [1175, 340], [1220, 320]
+  [1220, 320], [1300, 295], [1385, 280], [1465, 285], [1510, 330], [1510, 395],
+  [1495, 450], [1455, 490], [1395, 480], [1345, 515], [1285, 545], [1210, 565],
+  [1130, 575], [1050, 580], [970, 580], [890, 580], [820, 575], [750, 570],
+  [680, 565], [610, 565], [540, 565], [470, 565], [400, 565], [350, 600],
+  [300, 650], [250, 690], [215, 710], [180, 690], [170, 650], [180, 610],
+  [195, 570], [200, 530], [225, 490], [225, 450], [220, 410], [215, 375],
+  [220, 345], [250, 325], [235, 300], [220, 275], [215, 250], [220, 225],
+  [250, 235], [280, 260], [315, 280], [350, 290], [420, 295], [490, 305],
+  [540, 320], [610, 335], [680, 350], [750, 370], [820, 390], [880, 405],
+  [915, 425], [940, 450], [965, 470], [1000, 465], [1035, 445], [1070, 420],
+  [1100, 390], [1135, 365], [1175, 340], [1220, 320]
 ];
 
-// 重なった時にずらすための座標差分オフセット
+const PIECE_COLORS = ["#00c878", "#ff3366", "#ffd700", "#b366ff"];
 const PIECE_OFFSETS = [
-  { x: 0, y: -10 },
-  { x: -12, y: 10 },
-  { x: 12, y: 10 },
-  { x: 0, y: 20 }
+  { x: 0, y: -12 },
+  { x: -14, y: 12 },
+  { x: 14, y: 12 },
+  { x: 0, y: 22 }
 ];
 
-// 69マスごとの固定19市町村マップデータ
-const TOWN_NAME_MAP = {
-  0: "鳥取市", 1: "鳥取市", 2: "岩美町", 3: "岩美町", 4: "鳥取市", 5: "若桜町", 6: "若桜町",
-  7: "智頭町", 8: "智頭町", 9: "八頭町", 10: "八頭町", 11: "鳥取市", 12: "鳥取市", 13: "鳥取市",
-  14: "鳥取市", 15: "琴浦町", 16: "琴浦町", 17: "北栄町", 18: "北栄町", 19: "倉吉市",
-  20: "倉吉市", 21: "三朝町", 22: "三朝町", 23: "湯梨浜町", 24: "湯梨浜町", 25: "琴浦町",
-  26: "琴浦町", 27: "北栄町", 28: "倉吉市", 29: "倉吉市", 30: "湯梨浜町", 31: "琴浦町",
-  32: "北栄町", 33: "倉吉市", 34: "大山町", 35: "大山町", 36: "南部町", 37: "南部町",
-  38: "伯耆町", 39: "伯耆町", 40: "日南町", 41: "日南町", 42: "日野町", 43: "日野町",
-  44: "江府町", 45: "江府町", 46: "日吉津村", 47: "境港市", 48: "境港市", 49: "米子市",
-  50: "米子市", 51: "米子市", 52: "米子市", 53: "南部町", 54: "伯耆町", 55: "大山町",
-  56: "大山町", 57: "日吉津村", 58: "境港市", 59: "境港市", 60: "米子市", 61: "米子市",
-  62: "米子市", 63: "米子市", 64: "大山町", 65: "琴浦町", 66: "倉吉市", 67: "鳥取市", 68: "鳥取市"
+// ========================================
+// 3. セーブデータ（図鑑・称号・累計記録）管理
+// ========================================
+let saveData = {
+  unlockedIds: [],
+  totalDeliveries: 0,
+  totalGames: 0
 };
 
-// ========================================
-// 3. ゲーム状態変数
-// ========================================
-const myPlayerIndex = 0;
+function loadSaveData() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed.unlockedIds)) saveData.unlockedIds = parsed.unlockedIds;
+      if (typeof parsed.totalDeliveries === "number") saveData.totalDeliveries = parsed.totalDeliveries;
+      if (typeof parsed.totalGames === "number") saveData.totalGames = parsed.totalGames;
+    }
+  } catch (e) {
+    console.warn("Save data load error:", e);
+  }
+  updateTitleRankBadge();
+}
 
-let unlockedProducts = new Set();
+function persistSaveData() {
+  try {
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(saveData));
+  } catch (e) {
+    console.warn("Save data write error:", e);
+  }
+  updateTitleRankBadge();
+}
+
+function unlockProductInZukan(productId) {
+  if (!saveData.unlockedIds.includes(productId)) {
+    saveData.unlockedIds.push(productId);
+    persistSaveData();
+  }
+}
+
+function getRankTitle() {
+  const count = saveData.unlockedIds.length;
+  const deliv = saveData.totalDeliveries;
+  if (count >= 16 && deliv >= 15) return "👑 伝説の星取県エクスプレス";
+  if (count >= 12 || deliv >= 10) return "🥇 鳥取特産品マスター";
+  if (count >= 6 || deliv >= 4) return "🥈 鳥取一人前ドライバー";
+  return "🔰 見習い配達員";
+}
+
+function updateTitleRankBadge() {
+  if (playerRankTitle) playerRankTitle.textContent = getRankTitle();
+  if (zukanProgressText) zukanProgressText.textContent = `${saveData.unlockedIds.length} / ${ALL_PRODUCTS_MASTER.length}`;
+  if (totalDeliverText) totalDeliverText.textContent = `${saveData.totalDeliveries}回`;
+}
+
+// ========================================
+// 4. ゲーム状態変数
+// ========================================
 const BASE_MAP_WIDTH = 1695;
 const BASE_MAP_HEIGHT = 928;
 let MAP_WIDTH = BASE_MAP_WIDTH;
@@ -197,24 +394,18 @@ let boardNodes = [];
 let currentTurn = 1;
 let isNightMode = false;
 let starPositions = [];
+let currentRoomCode = "1234";
+let currentBotDifficulty = "normal";
+let isMatchActive = false;
 
+let players = [];
 let turnPlayerIndex = 0;
 let waitingForTapCallback = null;
 
-let playerState = {
-  name: "あなた", color: "#00c878", position: 0, money: 500, earned: 0, deliverCount: 0,
-  hasProduct: false, product: null, itemHp: 100, turnsHeld: 0, vehicleIndex: 0,
-  cards: [
-    { id: "fixed", name: "🎯 マス指定カード", desc: "1〜6の好きな出目を選んで進める！" },
-    { id: "dash", name: "🚀 ダッシュカード", desc: "サイコロを2個振って大移動できる！" }
-  ]
-};
-
-let botStates = [
-  { name: "トリピー号", color: "#ff3366", position: 0, money: 500, earned: 0, deliverCount: 0, hasProduct: false, product: null, vehicleIndex: 0, isHuman: false },
-  { name: "ラビィ号", color: "#ffd700", position: 0, money: 500, earned: 0, deliverCount: 0, hasProduct: false, product: null, vehicleIndex: 0, isHuman: false },
-  { name: "ラクダ号", color: "#b366ff", position: 0, money: 500, earned: 0, deliverCount: 0, hasProduct: false, product: null, vehicleIndex: 0, isHuman: false }
-];
+let isZoomedIn = true;
+let camX = 1220;
+let camY = 320;
+let camZoom = 1.65;
 
 let remainingSteps = 0;
 let isMoving = false;
@@ -222,15 +413,52 @@ let turnStartedByDice = false;
 let nodeClosedThisTurn = false;
 let forcedSteps = null;
 
-let scaleX = 1;
-let scaleY = 1;
 let mapLoaded = false;
 let selectedBranchRoute = null;
 let branchOverlay = null;
-let mission = null;
+
+function createDefaultPlayers(customConfigs = null) {
+  const configs = customConfigs || [
+    { name: "あなた", isBot: false },
+    { name: "トリピー号", isBot: true },
+    { name: "ラビィ号", isBot: true },
+    { name: "ラクダ号", isBot: true }
+  ];
+
+  const startX = boardNodes[0] ? boardNodes[0].x : 1220;
+  const startY = boardNodes[0] ? boardNodes[0].y : 320;
+
+  players = configs.map((cfg, idx) => ({
+    id: idx,
+    name: cfg.name || `プレイヤー${idx + 1}`,
+    isBot: !!cfg.isBot,
+    color: PIECE_COLORS[idx],
+    position: 0,
+    visualX: startX,
+    visualY: startY,
+    hop: 0,
+    money: 500,
+    earned: 0,
+    deliverCount: 0,
+    hasProduct: false,
+    product: null,
+    itemHp: 100,
+    turnsHeld: 0,
+    vehicleIndex: 0,
+    mission: null,
+    cards: [
+      { id: "fixed", name: "🎯 マス指定カード", desc: "1〜6の好きな出目を選んで進める！" },
+      { id: "dash", name: "🚀 ダッシュカード", desc: "サイコロを2個振って大移動できる！" }
+    ]
+  }));
+}
+
+function getActivePlayer() {
+  return players[turnPlayerIndex] || players[0];
+}
 
 // ========================================
-// 4. メッセージ・タップ ＆ HUD折りたたみ
+// 5. メッセージ・タップ ＆ HUD折りたたみ・ホーム戻る
 // ========================================
 function toggleHud() {
   if (!gameHud || !hudToggleBtn) return;
@@ -240,24 +468,91 @@ function toggleHud() {
 
 if (hudTitleBar) hudTitleBar.addEventListener("click", toggleHud);
 
+function returnToHomeScreen(skipConfirm = false) {
+  if (!skipConfirm) {
+    const ok = confirm("タイトル画面（ホーム）に戻りますか？\n※現在の対局の進行状況はリセットされます。");
+    if (!ok) return;
+  }
+
+  isMatchActive = false;
+  isMoving = false;
+  turnStartedByDice = false;
+  remainingSteps = 0;
+  waitingForTapCallback = null;
+  selectedBranchRoute = null;
+  closeBranchChoice();
+
+  // 全モーダルを閉じる
+  [shopScreen, garageScreen, cardScreen, quizScreen, resultScreen, roomScreen, howtoScreen, zukanScreen].forEach(el => {
+    if (el) el.setAttribute("hidden", "true");
+  });
+
+  if (titleScreen) titleScreen.removeAttribute("hidden");
+  updateTitleRankBadge();
+}
+
+if (hudHomeBtn) {
+  hudHomeBtn.addEventListener("click", (e) => {
+    e.stopPropagation();
+    returnToHomeScreen(false);
+  });
+}
+
+function createZoomToggleButton() {
+  if (document.getElementById("zoomToggleBtn")) return;
+  const btn = document.createElement("button");
+  btn.id = "zoomToggleBtn";
+  btn.textContent = "🔍 全体マップを見る";
+  Object.assign(btn.style, {
+    position: "fixed",
+    bottom: "145px",
+    right: "16px",
+    zIndex: "50",
+    padding: "8px 14px",
+    fontSize: "13px",
+    fontWeight: "bold",
+    borderRadius: "20px",
+    border: "2px solid #ffffff",
+    background: "rgba(30, 41, 59, 0.88)",
+    color: "#ffffff",
+    boxShadow: "0 4px 10px rgba(0,0,0,0.4)",
+    cursor: "pointer"
+  });
+  btn.onclick = () => {
+    isZoomedIn = !isZoomedIn;
+    btn.textContent = isZoomedIn ? "🔍 全体マップを見る" : "🔎 拡大して見る";
+  };
+  document.body.appendChild(btn);
+}
+
 function setMessageWithTap(text, onTapNext) {
   if (messageText) messageText.textContent = text;
   else if (message) message.textContent = text;
 
   if (onTapNext) {
     waitingForTapCallback = onTapNext;
-    if (tapHint) tapHint.removeAttribute("hidden");
+    if (tapHint) {
+      tapHint.removeAttribute("hidden");
+      tapHint.style.display = "";
+    }
   } else {
     waitingForTapCallback = null;
-    if (tapHint) tapHint.setAttribute("hidden", "true");
+    if (tapHint) {
+      tapHint.setAttribute("hidden", "true");
+      tapHint.style.display = "none";
+    }
   }
 }
 
 function handleTapProgress() {
+  if (!isMatchActive) return;
   if (waitingForTapCallback) {
     const cb = waitingForTapCallback;
     waitingForTapCallback = null;
-    if (tapHint) tapHint.setAttribute("hidden", "true");
+    if (tapHint) {
+      tapHint.setAttribute("hidden", "true");
+      tapHint.style.display = "none";
+    }
     cb();
   }
 }
@@ -270,7 +565,7 @@ window.addEventListener("click", (e) => {
 });
 
 // ========================================
-// 5. マス＆ルート生成
+// 6. マス＆ルート生成（全19市町村配置）
 // ========================================
 function createPath(anchors, count) {
   const points = anchors.map(([x, y]) => ({ x, y }));
@@ -298,13 +593,32 @@ function createPath(anchors, count) {
   return result;
 }
 
-function getTownByNodeId(id) {
-  const townName = TOWN_NAME_MAP[id] || "鳥取市";
-  let area = "東部";
-  if (id >= 19 && id <= 33) area = "中部";
-  else if (id >= 34) area = "西部";
+function getTownByNodeIndex(id) {
+  if (id <= 2) return { name: "鳥取市", area: "東部" };
+  if (id <= 5) return { name: "岩美町", area: "東部" };
+  if (id <= 8) return { name: "若桜町", area: "東部" };
+  if (id <= 11) return { name: "智頭町", area: "東部" };
+  if (id <= 14) return { name: "八頭町", area: "東部" };
+  if (id <= 17) return { name: "鳥取市", area: "東部" };
 
-  return { name: townName, area: area };
+  if (id <= 21) return { name: "三朝町", area: "中部" };
+  if (id <= 24) return { name: "湯梨浜町", area: "中部" };
+  if (id <= 29) return { name: "倉吉市", area: "中部" };
+
+  if (id <= 32) return { name: "江府町", area: "西部" };
+  if (id <= 35) return { name: "日南町", area: "西部" };
+  if (id <= 38) return { name: "日野町", area: "西部" };
+  if (id <= 41) return { name: "南部町", area: "西部" };
+  if (id <= 43) return { name: "伯耆町", area: "西部" };
+  if (id <= 46) return { name: "境港市", area: "西部" };
+  if (id <= 49) return { name: "米子市", area: "西部" };
+  if (id <= 51) return { name: "日吉津村", area: "西部" };
+  if (id <= 54) return { name: "大山町", area: "西部" };
+
+  if (id <= 58) return { name: "琴浦町", area: "中部" };
+  if (id <= 61) return { name: "北栄町", area: "中部" };
+  if (id <= 64) return { name: "湯梨浜町", area: "中部" };
+  return { name: "鳥取市", area: "東部" };
 }
 
 function generateBoardNodes() {
@@ -334,14 +648,14 @@ function generateBoardNodes() {
   }
 
   const guaranteedShops = new Set([
-    ...getGuaranteedShopIndices(1, 18, 2),
-    ...getGuaranteedShopIndices(19, 33, 2),
-    ...getGuaranteedShopIndices(34, 68, 2)
+    ...getGuaranteedShopIndices(1, 17, 2),
+    ...getGuaranteedShopIndices(18, 29, 2),
+    ...getGuaranteedShopIndices(30, 54, 2)
   ]);
 
   let poolIndex = 0;
   boardNodes = path.map((point, index) => {
-    const town = getTownByNodeId(index);
+    const town = getTownByNodeIndex(index);
     let type;
     let spotName = null;
 
@@ -359,6 +673,15 @@ function generateBoardNodes() {
     return { id: index, x: point.x, y: point.y, type, municipality: town.name, area: town.area, spotName };
   });
 
+  if (boardNodes[0]) {
+    camX = boardNodes[0].x;
+    camY = boardNodes[0].y;
+    players.forEach(p => {
+      p.visualX = boardNodes[0].x;
+      p.visualY = boardNodes[0].y;
+    });
+  }
+
   starPositions = [];
   for (let i = 0; i < 45; i++) {
     starPositions.push({
@@ -370,43 +693,95 @@ function generateBoardNodes() {
 }
 
 // ========================================
-// 6. HUD＆描画（ループ対応リアル道路＆拡大マス）
+// 7. コマの滑らかモーション＆カメラ追従計算
+// ========================================
+function updatePieceAnimations() {
+  players.forEach(p => {
+    const target = boardNodes[p.position];
+    if (target) {
+      const dx = target.x - p.visualX;
+      const dy = target.y - p.visualY;
+      const dist = Math.hypot(dx, dy);
+      if (dist > 0.5) {
+        p.visualX += dx * 0.25;
+        p.visualY += dy * 0.25;
+        p.hop = Math.min(18, dist * 0.35);
+      } else {
+        p.visualX = target.x;
+        p.visualY = target.y;
+        p.hop *= 0.7;
+      }
+    }
+  });
+
+  const screenW = canvas.clientWidth;
+  const screenH = canvas.clientHeight;
+  const baseScale = Math.min(screenW / MAP_WIDTH, screenH / MAP_HEIGHT);
+
+  let targetX = MAP_WIDTH / 2;
+  let targetY = MAP_HEIGHT / 2;
+  let targetZoom = baseScale;
+
+  if (isZoomedIn) {
+    const focusObj = getActivePlayer();
+    if (focusObj) {
+      targetX = focusObj.visualX;
+      targetY = focusObj.visualY;
+      targetZoom = baseScale * 1.85;
+    }
+  }
+
+  camX += (targetX - camX) * 0.12;
+  camY += (targetY - camY) * 0.12;
+  camZoom += (targetZoom - camZoom) * 0.12;
+}
+
+// ========================================
+// 8. HUD＆描画
 // ========================================
 function updateHUD() {
+  const ap = getActivePlayer();
+  if (!ap) return;
+
   if (turnDisplay) turnDisplay.textContent = `${MAX_TURNS - currentTurn + 1} / ${MAX_TURNS}`;
-  const veh = VEHICLE_DATA[playerState.vehicleIndex] || VEHICLE_DATA[0];
+  if (activePlayerDisplay) {
+    activePlayerDisplay.textContent = ap.isBot ? `🤖 ${ap.name}` : `👤 ${ap.name}`;
+    activePlayerDisplay.style.color = ap.color;
+  }
+
+  const veh = VEHICLE_DATA[ap.vehicleIndex] || VEHICLE_DATA[0];
   if (vehicleDisplay) vehicleDisplay.textContent = `${veh.icon} ${veh.name}`;
-  if (moneyDisplay) moneyDisplay.textContent = `${playerState.money}円`;
+  if (moneyDisplay) moneyDisplay.textContent = `${ap.money}円`;
   if (productDisplay) {
-    productDisplay.textContent = (playerState.hasProduct && playerState.product) ? `${playerState.product.name} (HP:${playerState.itemHp}%)` : "なし";
+    productDisplay.textContent = (ap.hasProduct && ap.product) ? `${ap.product.name} (HP:${ap.itemHp}%)` : "なし";
   }
 
   if (itemStatusDisplay) {
-    if (!playerState.hasProduct || !playerState.product) itemStatusDisplay.textContent = "なし";
-    else if (playerState.product.limitTurns) itemStatusDisplay.textContent = `残り${playerState.product.limitTurns - playerState.turnsHeld}ターン`;
-    else itemStatusDisplay.textContent = "良好";
+    if (!ap.hasProduct || !ap.product) itemStatusDisplay.textContent = "なし";
+    else if (ap.product.limitTurns) {
+      const rem = Math.max(0, ap.product.limitTurns - ap.turnsHeld);
+      itemStatusDisplay.textContent = rem > 0 ? `残り${rem}ターン` : "期限切れ！";
+    } else {
+      itemStatusDisplay.textContent = "良好";
+    }
   }
 
-  if (myPlayerLabel) myPlayerLabel.textContent = playerState.name;
-  if (rewardDisplay) rewardDisplay.textContent = `${playerState.earned.toLocaleString()}円`;
-
-  botDisplays.forEach((botDisp, i) => {
-    if (!botDisp) return;
-    const bot = botStates[i];
-    if (!bot) return;
-
-    if (botLabels[i]) botLabels[i].textContent = `🤖 ${bot.name}`;
-    const bVeh = VEHICLE_DATA[bot.vehicleIndex] || VEHICLE_DATA[0];
-    const itemInfo = (bot.hasProduct && bot.product) ? ` [📦${bot.product.name}]` : "";
-    botDisp.textContent = `${bVeh.icon} 売上: ${bot.earned.toLocaleString()}円${itemInfo}`;
+  players.forEach((p, i) => {
+    if (playerLabels[i]) {
+      const prefix = p.isBot ? "🤖" : "👤";
+      const turnMark = (i === turnPlayerIndex) ? "▶ " : "";
+      playerLabels[i].textContent = `${turnMark}${prefix} ${p.name}`;
+    }
+    if (playerDisplays[i]) {
+      const pVeh = VEHICLE_DATA[p.vehicleIndex] || VEHICLE_DATA[0];
+      const itemInfo = (p.hasProduct && p.product) ? ` [📦${p.product.name}]` : "";
+      playerDisplays[i].textContent = `${pVeh.icon} 売上: ${p.earned.toLocaleString()}円${itemInfo}`;
+    }
   });
 
-  if (cardBtn) cardBtn.textContent = `🎴 カード(${playerState.cards.length})`;
-  if (nodeCounter) nodeCounter.textContent = `${TOTAL_NODES}マス`;
-}
-
-function mapToScreen(x, y) {
-  return { x: x * scaleX, y: y * scaleY };
+  if (cardBtn && !ap.isBot) {
+    cardBtn.textContent = `🎴 カード(${ap.cards.length})`;
+  }
 }
 
 function resizeCanvas() {
@@ -419,164 +794,218 @@ function resizeCanvas() {
   canvas.width = Math.round(width * dpr);
   canvas.height = Math.round(height * dpr);
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
-
-  if (mapLoaded) {
-    scaleX = width / MAP_WIDTH;
-    scaleY = height / MAP_HEIGHT;
-  }
 }
 
 function draw() {
   if (!ctx || !canvas) return;
-  ctx.clearRect(0, 0, canvas.clientWidth, canvas.clientHeight);
+  updatePieceAnimations();
+
+  const screenW = canvas.clientWidth;
+  const screenH = canvas.clientHeight;
+
+  ctx.clearRect(0, 0, screenW, screenH);
+
+  const bgGrad = ctx.createLinearGradient(0, 0, 0, screenH);
+  if (isNightMode) {
+    bgGrad.addColorStop(0, "#091526");
+    bgGrad.addColorStop(1, "#0d253f");
+  } else {
+    bgGrad.addColorStop(0, "#63c5ff");
+    bgGrad.addColorStop(0.35, "#9be0ff");
+    bgGrad.addColorStop(0.5, "#3ab0ff");
+    bgGrad.addColorStop(1, "#5cc4ff");
+  }
+  ctx.fillStyle = bgGrad;
+  ctx.fillRect(0, 0, screenW, screenH);
+
+  ctx.save();
+  ctx.translate(screenW / 2, screenH / 2);
+  ctx.scale(camZoom, camZoom);
+  ctx.translate(-camX, -camY);
 
   if (mapLoaded) {
-    ctx.drawImage(mapImage, 0, 0, MAP_WIDTH * scaleX, MAP_HEIGHT * scaleY);
+    ctx.drawImage(mapImage, 0, 0, MAP_WIDTH, MAP_HEIGHT);
+    ctx.fillStyle = isNightMode ? "rgba(10, 22, 48, 0.45)" : "rgba(255, 255, 255, 0.25)";
+    ctx.fillRect(0, 0, MAP_WIDTH, MAP_HEIGHT);
   }
 
+  const pulse = (Math.sin(Date.now() / 180) + 1) / 2;
+
+  // --- 1. 道路の描画 ---
+  if (boardNodes.length > 1) {
+    const roadWidth = 22;
+
+    ctx.save();
+    ctx.shadowColor = "rgba(0, 0, 0, 0.65)";
+    ctx.shadowBlur = 12;
+    ctx.shadowOffsetY = 4;
+
+    ctx.beginPath();
+    for (let i = 0; i < boardNodes.length; i++) {
+      if (i === 0) ctx.moveTo(boardNodes[i].x, boardNodes[i].y);
+      else ctx.lineTo(boardNodes[i].x, boardNodes[i].y);
+    }
+    ctx.closePath();
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+
+    ctx.lineWidth = roadWidth + 8;
+    ctx.strokeStyle = "#ffffff";
+    ctx.stroke();
+    ctx.restore();
+
+    ctx.beginPath();
+    for (let i = 0; i < boardNodes.length; i++) {
+      if (i === 0) ctx.moveTo(boardNodes[i].x, boardNodes[i].y);
+      else ctx.lineTo(boardNodes[i].x, boardNodes[i].y);
+    }
+    ctx.closePath();
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+    ctx.lineWidth = roadWidth;
+    ctx.strokeStyle = "#2b2d30";
+    ctx.stroke();
+
+    ctx.beginPath();
+    for (let i = 0; i < boardNodes.length; i++) {
+      if (i === 0) ctx.moveTo(boardNodes[i].x, boardNodes[i].y);
+      else ctx.lineTo(boardNodes[i].x, boardNodes[i].y);
+    }
+    ctx.closePath();
+    ctx.setLineDash([10, 10]);
+    ctx.lineWidth = 3.5;
+    ctx.strokeStyle = "#ffd700";
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  // --- 2. マス＆市町村ラベルの描画 ---
+  const nodeRadius = 17;
+  const ap = getActivePlayer();
+
+  for (const node of boardNodes) {
+    if (ap && ap.hasProduct && ap.mission && !ap.mission.completed && node.id === ap.mission.destinationNodeId) {
+      ctx.beginPath();
+      ctx.arc(node.x, node.y, nodeRadius + 10 + pulse * 7, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(255, 50, 50, ${0.45 + pulse * 0.4})`;
+      ctx.fill();
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = "#ffffff";
+      ctx.stroke();
+    }
+
+    ctx.save();
+    ctx.shadowColor = "rgba(0, 0, 0, 0.55)";
+    ctx.shadowBlur = 7;
+    ctx.shadowOffsetY = 3;
+
+    ctx.beginPath();
+    ctx.arc(node.x, node.y, nodeRadius + 2.5, 0, Math.PI * 2);
+    ctx.fillStyle = "#ffffff";
+    ctx.fill();
+    ctx.restore();
+
+    ctx.beginPath();
+    ctx.arc(node.x, node.y, nodeRadius, 0, Math.PI * 2);
+    ctx.fillStyle = NODE_COLORS[node.type] || "#ffffff";
+    ctx.fill();
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = "#1a1a1a";
+    ctx.stroke();
+
+    ctx.font = "bold 13px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    if (node.type === "shop") ctx.fillText("🏪", node.x, node.y);
+    else if (node.type === "garage") ctx.fillText("🔧", node.x, node.y);
+    else if (node.type === "card") ctx.fillText("🎴", node.x, node.y);
+    else if (node.type === "branch") ctx.fillText("🪧", node.x, node.y);
+
+    const prevNode = boardNodes[(node.id - 1 + TOTAL_NODES) % TOTAL_NODES];
+    const isMunicipalityStart = !prevNode || prevNode.municipality !== node.municipality;
+
+    if (node.type === "garage" && node.spotName) {
+      const label = `${node.municipality}・${node.spotName}`;
+      ctx.font = "900 13px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "bottom";
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = "#000000";
+      ctx.strokeText(label, node.x, node.y - nodeRadius - 5);
+      ctx.fillStyle = "#ffe600";
+      ctx.fillText(label, node.x, node.y - nodeRadius - 5);
+    } else if (isMunicipalityStart) {
+      ctx.font = "bold 11px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "bottom";
+      ctx.lineWidth = 3.5;
+      ctx.strokeStyle = "#000000";
+      ctx.strokeText(node.municipality, node.x, node.y - nodeRadius - 4);
+      ctx.fillStyle = "#ffffff";
+      ctx.fillText(node.municipality, node.x, node.y - nodeRadius - 4);
+    }
+  }
+
+  // --- 3. 全4プレイヤーの駒の描画 ---
+  const drawOrder = [0, 1, 2, 3].sort((a, b) => (a === turnPlayerIndex ? 1 : b === turnPlayerIndex ? -1 : 0));
+
+  drawOrder.forEach(idx => {
+    const p = players[idx];
+    if (!p) return;
+    const isCurrent = (idx === turnPlayerIndex);
+    const offset = PIECE_OFFSETS[idx % PIECE_OFFSETS.length];
+    const px = p.visualX + offset.x;
+    const py = p.visualY + offset.y - p.hop;
+
+    ctx.beginPath();
+    ctx.ellipse(p.visualX + offset.x, p.visualY + offset.y + 8, nodeRadius * 0.85, nodeRadius * 0.42, 0, 0, Math.PI * 2);
+    ctx.fillStyle = "rgba(0, 0, 0, 0.45)";
+    ctx.fill();
+
+    if (isCurrent) {
+      ctx.beginPath();
+      ctx.arc(px, py, nodeRadius + 9 + pulse * 5, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(255, 215, 0, ${0.45 + pulse * 0.4})`;
+      ctx.fill();
+    }
+
+    ctx.beginPath();
+    ctx.arc(px, py, isCurrent ? nodeRadius + 3 : nodeRadius + 1, 0, Math.PI * 2);
+    ctx.fillStyle = p.color;
+    ctx.fill();
+    ctx.lineWidth = isCurrent ? 4 : 2.5;
+    ctx.strokeStyle = "#ffffff";
+    ctx.stroke();
+
+    const pVeh = VEHICLE_DATA[p.vehicleIndex] || VEHICLE_DATA[0];
+    ctx.font = isCurrent ? "20px sans-serif" : "17px sans-serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(pVeh.icon, px, py);
+
+    if (isCurrent) {
+      ctx.font = "900 13px sans-serif";
+      ctx.textAlign = "center";
+      ctx.textBaseline = "bottom";
+      ctx.lineWidth = 4;
+      ctx.strokeStyle = "#000000";
+      ctx.strokeText(`★${p.name}`, px, py - nodeRadius - 8);
+      ctx.fillStyle = "#00ffcc";
+      ctx.fillText(`★${p.name}`, px, py - nodeRadius - 8);
+    }
+  });
+
+  ctx.restore();
+
   if (isNightMode) {
-    ctx.fillStyle = "rgba(10, 20, 50, 0.45)";
-    ctx.fillRect(0, 0, canvas.width, canvas.height);
     const now = Date.now();
     starPositions.forEach(st => {
       const alpha = (Math.sin(now * st.speed + st.phase) + 1) / 2;
       ctx.fillStyle = `rgba(255, 255, 255, ${0.2 + alpha * 0.8})`;
       ctx.beginPath();
-      ctx.arc(st.x * canvas.width, st.y * canvas.height, st.size, 0, Math.PI * 2);
+      ctx.arc(st.x * screenW, st.y * screenH, st.size, 0, Math.PI * 2);
       ctx.fill();
     });
-  }
-
-  const pulse = (Math.sin(Date.now() / 180) + 1) / 2;
-  const nodeScale = Math.min(scaleX, scaleY);
-
-  // --- 1. 道路の描画 ---
-  if (boardNodes.length > 1) {
-    const roadWidth = Math.max(10, 18 * nodeScale);
-
-    ctx.beginPath();
-    for (let i = 0; i < boardNodes.length; i++) {
-      const p1 = mapToScreen(boardNodes[i].x, boardNodes[i].y);
-      if (i === 0) ctx.moveTo(p1.x, p1.y);
-      else ctx.lineTo(p1.x, p1.y);
-    }
-    ctx.closePath();
-    ctx.lineCap = "round";
-    ctx.lineJoin = "round";
-    ctx.lineWidth = roadWidth + 4;
-    ctx.strokeStyle = "#1a1a1a";
-    ctx.stroke();
-
-    ctx.lineWidth = roadWidth + 2;
-    ctx.strokeStyle = "#ffffff";
-    ctx.stroke();
-
-    ctx.lineWidth = roadWidth;
-    ctx.strokeStyle = "#383838";
-    ctx.stroke();
-
-    ctx.beginPath();
-    for (let i = 0; i < boardNodes.length; i++) {
-      const p1 = mapToScreen(boardNodes[i].x, boardNodes[i].y);
-      if (i === 0) ctx.moveTo(p1.x, p1.y);
-      else ctx.lineTo(p1.x, p1.y);
-    }
-    ctx.closePath();
-    ctx.setLineDash([8 * nodeScale, 8 * nodeScale]);
-    ctx.lineWidth = Math.max(2, 3 * nodeScale);
-    ctx.strokeStyle = "#ffcc00";
-    ctx.stroke();
-    ctx.setLineDash([]);
-  }
-
-  // --- 2. 拡大マスの描画 ---
-  const nodeRadius = Math.max(10, Math.min(18, 15 * nodeScale));
-
-  for (const node of boardNodes) {
-    const pos = mapToScreen(node.x, node.y);
-
-    if (playerState.hasProduct && mission && !mission.completed && node.id === mission.destinationNodeId) {
-      ctx.beginPath();
-      ctx.arc(pos.x, pos.y, nodeRadius + 8 + pulse * 6, 0, Math.PI * 2);
-      ctx.fillStyle = `rgba(255, 225, 0, ${0.4 + pulse * 0.4})`;
-      ctx.fill();
-      ctx.lineWidth = 3;
-      ctx.strokeStyle = "#ff3300";
-      ctx.stroke();
-    }
-
-    ctx.beginPath();
-    ctx.arc(pos.x, pos.y, nodeRadius, 0, Math.PI * 2);
-    ctx.fillStyle = NODE_COLORS[node.type] || "#ffffff";
-    ctx.fill();
-    ctx.lineWidth = 3;
-    ctx.strokeStyle = "#222222";
-    ctx.stroke();
-
-    if (node.type === "garage" && node.spotName) {
-      ctx.fillStyle = "#ffffff";
-      ctx.font = "bold 11px sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "bottom";
-      ctx.fillText(`🔧 ${node.spotName}`, pos.x, pos.y - nodeRadius - 3);
-    }
-  }
-
-  // --- 3. ライバルBotの描画 ---
-  botStates.forEach((bot, idx) => {
-    if (!boardNodes[bot.position]) return;
-    const offset = PIECE_OFFSETS[(idx + 1) % PIECE_OFFSETS.length];
-    const rawPos = mapToScreen(boardNodes[bot.position].x, boardNodes[bot.position].y);
-    const botPos = { x: rawPos.x + offset.x, y: rawPos.y + offset.y };
-
-    ctx.beginPath();
-    ctx.arc(botPos.x, botPos.y, nodeRadius, 0, Math.PI * 2);
-    ctx.fillStyle = bot.color;
-    ctx.fill();
-    ctx.lineWidth = 2.5;
-    ctx.strokeStyle = "#ffffff";
-    ctx.stroke();
-
-    const bVeh = VEHICLE_DATA[bot.vehicleIndex] || VEHICLE_DATA[0];
-    ctx.font = `${Math.max(12, Math.round(nodeRadius * 1.1))}px sans-serif`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(bVeh.icon, botPos.x, botPos.y);
-  });
-
-  // --- 4. 自分の駒（オーラ＆YOUタグ） ---
-  if (boardNodes[playerState.position]) {
-    const offset = PIECE_OFFSETS[0];
-    const rawPos = mapToScreen(boardNodes[playerState.position].x, boardNodes[playerState.position].y);
-    const playerPos = { x: rawPos.x + offset.x, y: rawPos.y + offset.y };
-
-    ctx.beginPath();
-    ctx.arc(playerPos.x, playerPos.y, nodeRadius + 8 + pulse * 5, 0, Math.PI * 2);
-    ctx.fillStyle = `rgba(255, 215, 0, ${0.4 + pulse * 0.4})`;
-    ctx.fill();
-
-    ctx.beginPath();
-    ctx.arc(playerPos.x, playerPos.y, nodeRadius + 2, 0, Math.PI * 2);
-    ctx.fillStyle = playerState.color;
-    ctx.fill();
-    ctx.lineWidth = 3.5;
-    ctx.strokeStyle = "#ffffff";
-    ctx.stroke();
-
-    const pVeh = VEHICLE_DATA[playerState.vehicleIndex] || VEHICLE_DATA[0];
-    ctx.font = `${Math.max(14, Math.round(nodeRadius * 1.2))}px sans-serif`;
-    ctx.textAlign = "center";
-    ctx.textBaseline = "middle";
-    ctx.fillText(pVeh.icon, playerPos.x, playerPos.y);
-
-    ctx.fillStyle = "#ffffff";
-    ctx.strokeStyle = "#000000";
-    ctx.lineWidth = 3.5;
-    ctx.font = "900 13px sans-serif";
-    ctx.textAlign = "center";
-    ctx.textBaseline = "bottom";
-    ctx.strokeText("★YOU", playerPos.x, playerPos.y - nodeRadius - 8);
-    ctx.fillText("★YOU", playerPos.x, playerPos.y - nodeRadius - 8);
   }
 
   updateHUD();
@@ -588,48 +1017,60 @@ function gameLoop() {
 }
 
 // ========================================
-// 7. ミッション＆進行
+// 9. ミッション作成（プレイヤー個別管理）
 // ========================================
-function createMission() {
+function createMissionForPlayer(p, customPrefix = null) {
   let candidates = boardNodes.filter(node => {
-    if (node.type === "branch") return false;
-    let distance = (node.id - playerState.position + TOTAL_NODES) % TOTAL_NODES;
+    if (node.type === "branch" || node.type === "red") return false;
+    let distance = (node.id - p.position + TOTAL_NODES) % TOTAL_NODES;
     return distance >= 5 && distance <= 25;
   });
 
   if (candidates.length === 0) {
-    candidates = boardNodes.filter(node => node.type !== "branch" && node.id !== playerState.position);
+    candidates = boardNodes.filter(node => node.type !== "branch" && node.type !== "red" && node.id !== p.position);
   }
 
   const dest = candidates[Math.floor(Math.random() * candidates.length)];
-  const rewards = [1500, 2000, 2500, 3000];
+  const baseRewards = [1500, 2000, 2500, 3000];
+  let rawReward = baseRewards[Math.floor(Math.random() * baseRewards.length)];
 
-  mission = {
+  const mult = (p.hasProduct && p.product && p.product.rewardMult) ? p.product.rewardMult : 1.0;
+  const finalReward = Math.round((rawReward * mult) / 100) * 100;
+
+  p.mission = {
     destination: dest.municipality,
     destinationArea: dest.area,
     destinationNodeId: dest.id,
-    reward: rewards[Math.floor(Math.random() * rewards.length)],
+    reward: finalReward,
     completed: false
   };
-  showMissionMessage();
+
+  if (p.id === turnPlayerIndex && !p.isBot) {
+    showMissionMessage(p, customPrefix);
+  }
 }
 
-function showMissionMessage() {
-  if (!mission) return;
-  if (turnPlayerIndex !== myPlayerIndex) return;
+function showMissionMessage(p, customPrefix = null) {
+  if (!p || p.isBot) return;
 
-  if (!playerState.hasProduct || !playerState.product) {
-    setMessageWithTap(`📋 買付依頼：${mission.destinationArea}の「${mission.destination}」が特産品を求めているよ！お店で仕入れて届けよう！【報酬: ${mission.reward.toLocaleString()}円】`, null);
+  if (!p.hasProduct || !p.product || !p.mission) {
+    setMessageWithTap(`👤【${p.name}の番】🏪 オレンジ色のお店マスに止まって、鳥取の特産品を仕入れよう！`, null);
   } else {
-    setMessageWithTap(`🚚 配達中！ 『${playerState.product.name}』を ${mission.destinationArea}の「${mission.destination}」へ届けよう！【報酬: ${mission.reward.toLocaleString()}円】`, null);
+    const prefix = customPrefix || `👤【${p.name}の番】🚚 配達中！`;
+    const multTag = (p.product.rewardMult && p.product.rewardMult > 1)
+      ? `（報酬${p.product.rewardMult}倍！）`
+      : "";
+    setMessageWithTap(`${prefix} 『${p.product.name}』を ${p.mission.destinationArea}の「${p.mission.destination}」へ届けよう！【報酬: ${p.mission.reward.toLocaleString()}円${multTag}】`, null);
   }
 }
 
 // ========================================
-// 8. サイコロ・移動処理
+// 10. 人間プレイヤーのサイコロ・移動処理
 // ========================================
 function rollDice() {
-  if (isMoving || turnStartedByDice || boardNodes.length === 0 || turnPlayerIndex !== myPlayerIndex) return;
+  if (!isMatchActive) return;
+  const p = getActivePlayer();
+  if (!p || p.isBot || isMoving || turnStartedByDice || boardNodes.length === 0) return;
 
   turnStartedByDice = true;
   nodeClosedThisTurn = false;
@@ -637,11 +1078,11 @@ function rollDice() {
   let roll = forcedSteps ? forcedSteps : Math.floor(Math.random() * 6) + 1;
   forcedSteps = null;
 
-  const playerVeh = VEHICLE_DATA[playerState.vehicleIndex] || VEHICLE_DATA[0];
+  const playerVeh = VEHICLE_DATA[p.vehicleIndex] || VEHICLE_DATA[0];
   roll += playerVeh.movePlus;
 
-  if (playerState.hasProduct && playerState.product && playerState.product.moveBonus) {
-    roll = Math.max(1, roll + playerState.product.moveBonus);
+  if (p.hasProduct && p.product && p.product.moveBonus) {
+    roll = Math.max(1, roll + p.product.moveBonus);
   }
 
   remainingSteps = roll;
@@ -649,92 +1090,120 @@ function rollDice() {
 
   if (diceBtn) diceBtn.disabled = true;
   if (cardBtn) cardBtn.disabled = true;
-  setMessageWithTap(`🎲 サイコロの出目：${remainingSteps}！ 移動中…`, null);
+  setMessageWithTap(`🎲 ${p.name} のサイコロ出目：${remainingSteps}！ 移動中…`, null);
 
-  setTimeout(movePlayerStep, 400);
+  setTimeout(movePlayerStep, 350);
 }
 
 function movePlayerStep() {
-  if (!isMoving) return;
-
-  if (checkDelivery()) return;
+  if (!isMatchActive) return;
+  const p = getActivePlayer();
+  if (!isMoving || !p) return;
 
   if (remainingSteps <= 0) {
     finishPlayerTurn();
     return;
   }
 
-  if (boardNodes[playerState.position].type === "branch" && selectedBranchRoute === null) {
+  if (boardNodes[p.position].type === "branch" && selectedBranchRoute === null) {
     showBranchChoice();
     return;
   }
 
-  if (selectedBranchRoute === "milkyway") {
+  if (selectedBranchRoute === "milkyway" || selectedBranchRoute === "shortcut") {
+    const skipLen = (selectedBranchRoute === "milkyway") ? MILKY_WAY_LENGTH : SHORTCUT_LENGTH;
     selectedBranchRoute = null;
-    playerState.position = (playerState.position + MILKY_WAY_LENGTH) % TOTAL_NODES;
-    remainingSteps = Math.max(0, remainingSteps - MILKY_WAY_LENGTH);
-  } else if (selectedBranchRoute === "shortcut") {
-    selectedBranchRoute = null;
-    playerState.position = (playerState.position + SHORTCUT_LENGTH) % TOTAL_NODES;
-    remainingSteps = Math.max(0, remainingSteps - SHORTCUT_LENGTH);
+
+    let passedDest = false;
+    if (p.hasProduct && p.mission && !p.mission.completed) {
+      for (let s = 1; s <= skipLen; s++) {
+        const checkId = (p.position + s) % TOTAL_NODES;
+        if (checkId === p.mission.destinationNodeId) {
+          passedDest = true;
+          break;
+        }
+      }
+    }
+
+    p.position = (p.position + skipLen) % TOTAL_NODES;
+    remainingSteps = Math.max(0, remainingSteps - skipLen);
+
+    if (passedDest) {
+      isMoving = false;
+      const stepsLeftAfterSkip = remainingSteps;
+      setMessageWithTap(`💨 分岐スキップで元の届け先を通り過ぎた！ 新しい配達先が決まったよ！`, () => {
+        createMissionForPlayer(p, "🔄 届け先変更！");
+        if (stepsLeftAfterSkip > 0) {
+          remainingSteps = stepsLeftAfterSkip;
+          isMoving = true;
+          setTimeout(movePlayerStep, 260);
+        } else {
+          finishPlayerTurn();
+        }
+      });
+      return;
+    }
   } else {
     selectedBranchRoute = null;
-    playerState.position = (playerState.position + 1) % TOTAL_NODES;
+    p.position = (p.position + 1) % TOTAL_NODES;
     remainingSteps--;
   }
 
   if (checkDelivery()) return;
 
   if (remainingSteps > 0) {
-    setTimeout(movePlayerStep, 200);
+    setTimeout(movePlayerStep, 260);
   } else {
-    finishPlayerTurn();
+    setTimeout(finishPlayerTurn, 260);
   }
 }
 
 function finishPlayerTurn() {
+  if (!isMatchActive) return;
+  const p = getActivePlayer();
   isMoving = false;
   turnStartedByDice = false;
   remainingSteps = 0;
+  if (!p) return;
 
-  const node = boardNodes[playerState.position];
+  const node = boardNodes[p.position];
 
   if (node && node.type === "red") {
     let basePenalty = 200;
     let baseDamage = 25;
-    const playerVeh = VEHICLE_DATA[playerState.vehicleIndex] || VEHICLE_DATA[0];
+    const playerVeh = VEHICLE_DATA[p.vehicleIndex] || VEHICLE_DATA[0];
     let penalty = Math.round(basePenalty * (1 - playerVeh.redCut));
 
-    playerState.money = Math.max(0, playerState.money - penalty);
+    p.money = Math.max(0, p.money - penalty);
     let msg = `💥 赤マスを踏んでしまった！ 所持金 -${penalty}円！`;
 
-    if (playerState.hasProduct && playerState.product) {
-      if (playerState.product.ignoreRed) {
-        msg += ` （『${playerState.product.name}』の頑丈な効果で荷物ダメージ無効！）`;
+    if (p.hasProduct && p.product) {
+      if (p.product.ignoreRed) {
+        msg += ` （『${p.product.name}』の頑丈な効果で荷物ダメージ無効！）`;
       } else {
-        let dmgMult = playerState.product.redRate || 1;
+        let dmgMult = p.product.redRate || 1;
         let actualDmg = Math.round(baseDamage * dmgMult);
-        playerState.itemHp = Math.max(0, playerState.itemHp - actualDmg);
-        msg += ` 📦 『${playerState.product.name}』の耐久が ${actualDmg}% 減少した！(残りHP:${playerState.itemHp}%)`;
+        p.itemHp = Math.max(0, p.itemHp - actualDmg);
+        msg += ` 📦 『${p.product.name}』の耐久が ${actualDmg}% 減少した！(残りHP:${p.itemHp}%)`;
 
-        if (playerState.itemHp <= 0) {
-          msg = `😱 赤マスの衝撃で『${playerState.product.name}』が完全に壊れてしまった…！`;
-          playerState.hasProduct = false;
-          playerState.product = null;
+        if (p.itemHp <= 0) {
+          msg = `😱 赤マスの衝撃で『${p.product.name}』が完全に壊れてしまった…！`;
+          p.hasProduct = false;
+          p.product = null;
         }
       }
     }
     setMessageWithTap(msg, () => advanceNextTurnPlayer());
   } else if (node && node.type === "blue") {
-    if (Math.random() < 0.6) {
+    if (Math.random() < 0.65) {
       openQuizModal();
     } else {
-      playerState.money += 300;
+      p.money += 300;
       setMessageWithTap(`✨ 青マス！ ボーナス 300円 を手に入れた！`, () => advanceNextTurnPlayer());
     }
   } else if (node && node.type === "card") {
     const newCard = getRandomCard();
-    playerState.cards.push(newCard);
+    p.cards.push(newCard);
     setMessageWithTap(`🎴 カードマス！ 『${newCard.name}』を手に入れた！`, () => advanceNextTurnPlayer());
   } else if (node && node.type === "shop" && !nodeClosedThisTurn) {
     openShopScreen();
@@ -748,29 +1217,48 @@ function finishPlayerTurn() {
 }
 
 function checkDelivery() {
-  if (!mission || mission.completed || turnPlayerIndex !== myPlayerIndex) return false;
-  const node = boardNodes[playerState.position];
+  const p = getActivePlayer();
+  if (!p || p.isBot || !p.mission || p.mission.completed) return false;
+  const node = boardNodes[p.position];
 
-  if (node && node.id === mission.destinationNodeId) {
-    if (!playerState.hasProduct || !playerState.product) return false;
+  if (node && node.id === p.mission.destinationNodeId) {
+    if (!p.hasProduct || !p.product) return false;
 
-    let earnedReward = mission.reward;
-    earnedReward = Math.round(earnedReward * (0.5 + (playerState.itemHp / 200)));
+    let earnedReward = p.mission.reward;
+    earnedReward = Math.round(earnedReward * (0.5 + (p.itemHp / 200)));
 
-    mission.completed = true;
-    playerState.deliverCount++;
-    playerState.earned += earnedReward;
-    playerState.money += earnedReward;
+    if (p.product.limitTurns && p.turnsHeld > p.product.limitTurns) {
+      if (p.product.expireZero) {
+        earnedReward = 0;
+      } else {
+        earnedReward = Math.round(earnedReward * 0.5);
+      }
+    }
 
-    playerState.hasProduct = false;
-    playerState.product = null;
+    p.mission.completed = true;
+    p.deliverCount++;
+    p.earned += earnedReward;
+    p.money += earnedReward;
+
+    saveData.totalDeliveries++;
+    persistSaveData();
+
+    const qualityNote = (p.product.limitTurns && p.turnsHeld > p.product.limitTurns)
+      ? "⚠️期限オーバー減額"
+      : `荷物品質:${p.itemHp}%`;
+
+    p.hasProduct = false;
+    p.product = null;
 
     isMoving = false;
-    setMessageWithTap(`🎉 配達成功！ (荷物品質:${playerState.itemHp}%) 報酬 ${earnedReward.toLocaleString()}円を獲得！`, () => {
-      createMission();
-      if (remainingSteps > 0) {
+    const stepsLeftAfterDelivery = remainingSteps;
+
+    setMessageWithTap(`🎉 ${p.name} 配達成功！ (${qualityNote}) 報酬 ${earnedReward.toLocaleString()}円を獲得！`, () => {
+      createMissionForPlayer(p);
+      if (stepsLeftAfterDelivery > 0) {
+        remainingSteps = stepsLeftAfterDelivery;
         isMoving = true;
-        movePlayerStep();
+        setTimeout(movePlayerStep, 260);
       } else {
         finishPlayerTurn();
       }
@@ -781,7 +1269,7 @@ function checkDelivery() {
 }
 
 // ========================================
-// 9. ターン＆ライバルBot進行
+// 11. ターン進行 ＆ 難易度対応Bot AI
 // ========================================
 function checkNightModeToggle() {
   if (currentTurn >= 12 && !isNightMode) {
@@ -792,8 +1280,10 @@ function checkNightModeToggle() {
 }
 
 function advanceNextTurnPlayer() {
+  if (!isMatchActive) return;
+
   turnPlayerIndex++;
-  if (turnPlayerIndex > 3) {
+  if (turnPlayerIndex >= players.length) {
     turnPlayerIndex = 0;
     currentTurn++;
     checkNightModeToggle();
@@ -803,86 +1293,156 @@ function advanceNextTurnPlayer() {
     }
   }
 
-  if (turnPlayerIndex === myPlayerIndex) {
+  const nextP = getActivePlayer();
+  if (!nextP) return;
+
+  if (nextP.hasProduct && nextP.product) {
+    nextP.turnsHeld++;
+    if (nextP.product.limitTurns && nextP.turnsHeld > nextP.product.limitTurns && nextP.product.expireZero) {
+      if (!nextP.isBot) {
+        setMessageWithTap(`😱 制限時間オーバー！${nextP.name}の『${nextP.product.name}』が冷めてしまい売り物にならなくなった…`, () => {
+          nextP.hasProduct = false;
+          nextP.product = null;
+          beginActivePlayerTurn();
+        });
+        return;
+      } else {
+        nextP.hasProduct = false;
+        nextP.product = null;
+      }
+    }
+  }
+
+  beginActivePlayerTurn();
+}
+
+function beginActivePlayerTurn() {
+  if (!isMatchActive) return;
+  const p = getActivePlayer();
+  if (!p) return;
+
+  if (!p.isBot) {
     if (diceBtn) diceBtn.disabled = false;
     if (cardBtn) cardBtn.disabled = false;
-    showMissionMessage();
+    showMissionMessage(p);
   } else {
-    const currentBot = botStates[turnPlayerIndex - 1];
-    if (currentBot) {
-      startBotTurn(turnPlayerIndex - 1);
-    }
+    startBotTurn(p);
   }
 }
 
-function startBotTurn(botIdx) {
-  const bot = botStates[botIdx];
+function startBotTurn(bot) {
+  if (!isMatchActive) return;
   if (diceBtn) diceBtn.disabled = true;
   if (cardBtn) cardBtn.disabled = true;
 
-  setMessageWithTap(`🤖 ${bot.name} のターン！ サイコロを振ります…`, null);
+  const diffCfg = BOT_DIFFICULTY_CONFIG[currentBotDifficulty] || BOT_DIFFICULTY_CONFIG.normal;
+  setMessageWithTap(`🤖 ${bot.name}（${diffCfg.label}）のターン！ サイコロを振ります…`, null);
 
   setTimeout(() => {
+    if (!isMatchActive) return;
     const botVeh = VEHICLE_DATA[bot.vehicleIndex] || VEHICLE_DATA[0];
-    let roll = Math.floor(Math.random() * 6) + 1 + botVeh.movePlus;
+    let roll = Math.floor(Math.random() * 6) + 1 + botVeh.movePlus + diffCfg.bonusDice;
+    let stepsLeft = roll;
 
-    bot.position = (bot.position + roll) % TOTAL_NODES;
-    const botNode = boardNodes[bot.position];
-    let actionMsg = `🤖 ${bot.name} は ${roll} 進んで ${botNode.municipality}（${botNode.spotName || botNode.type + "マス"}）に到着！`;
+    setMessageWithTap(`🤖 ${bot.name} はサイコロで ${roll} を出した！`, null);
 
-    if (botNode.type === "blue") {
-      bot.money += 300;
-      actionMsg += " ✨ ボーナス獲得！";
-    } else if (botNode.type === "red") {
-      let pen = Math.round(200 * (1 - botVeh.redCut));
-      bot.money = Math.max(0, bot.money - pen);
-      actionMsg += ` 💥 ペナルティ（-${pen}円）！`;
-    } else if (botNode.type === "shop") {
-      const areaItems = shopItemsByArea[botNode.area] || shopItemsByArea["東部"];
-      const affordableItems = areaItems.filter(item => bot.money >= item.price);
-      if (!bot.hasProduct && affordableItems.length > 0 && Math.random() < 0.75) {
-        const selectedItem = affordableItems[Math.floor(Math.random() * affordableItems.length)];
-        bot.money -= selectedItem.price;
-        bot.hasProduct = true;
-        bot.product = selectedItem;
-        unlockedProducts.add(selectedItem.id);
-        actionMsg += ` 🏪 特産品『${selectedItem.name}』を仕入れた！`;
+    function moveBotStep() {
+      if (!isMatchActive) return;
+      if (stepsLeft > 0) {
+        bot.position = (bot.position + 1) % TOTAL_NODES;
+        stepsLeft--;
+        setTimeout(moveBotStep, 210);
+      } else {
+        const botNode = boardNodes[bot.position];
+        let actionMsg = `🤖 ${bot.name} は ${botNode.municipality}（${botNode.spotName || botNode.type + "マス"}）に到着！`;
+
+        if (botNode.type === "blue") {
+          bot.money += 300;
+          actionMsg += " ✨ ボーナス獲得！";
+        } else if (botNode.type === "red") {
+          let pen = Math.round(200 * (1 - botVeh.redCut));
+          bot.money = Math.max(0, bot.money - pen);
+          actionMsg += ` 💥 ペナルティ（-${pen}円）！`;
+        } else if (botNode.type === "shop") {
+          const areaItems = shopItemsByArea[botNode.area] || shopItemsByArea["東部"];
+          const affordableItems = areaItems.filter(item => bot.money >= item.price);
+          if (!bot.hasProduct && affordableItems.length > 0 && Math.random() < diffCfg.buyChance) {
+            let selectedItem;
+            if (diffCfg.preferHighReward) {
+              affordableItems.sort((a, b) => b.reward - a.reward);
+              selectedItem = affordableItems[0];
+            } else {
+              selectedItem = affordableItems[Math.floor(Math.random() * affordableItems.length)];
+            }
+            bot.money -= selectedItem.price;
+            bot.hasProduct = true;
+            bot.product = selectedItem;
+            bot.turnsHeld = 0;
+            unlockProductInZukan(selectedItem.id);
+            actionMsg += ` 🏪 特産品『${selectedItem.name}』を仕入れた！`;
+          }
+        } else if (botNode.type === "garage") {
+          const nextVehIndex = bot.vehicleIndex + 1;
+          const nextVeh = VEHICLE_DATA[nextVehIndex];
+          if (nextVeh && bot.money >= nextVeh.cost + diffCfg.upgradeBuffer) {
+            bot.money -= nextVeh.cost;
+            bot.vehicleIndex = nextVehIndex;
+            actionMsg += ` 🔧 車庫で『${nextVeh.icon}${nextVeh.name}』にランクアップした！`;
+          }
+        }
+
+        if (bot.hasProduct && Math.random() < diffCfg.deliverChance) {
+          const deliveredItem = bot.product;
+          bot.hasProduct = false;
+          bot.deliverCount++;
+          const botReward = deliveredItem ? deliveredItem.reward : 2000;
+          bot.earned += botReward;
+          bot.money += botReward;
+          bot.product = null;
+          actionMsg += ` 🎉 配達成功！ (${botReward.toLocaleString()}円GET)`;
+        }
+
+        setMessageWithTap(actionMsg, null);
+        setTimeout(() => {
+          if (isMatchActive) advanceNextTurnPlayer();
+        }, 1450);
       }
     }
 
-    if (bot.hasProduct && Math.random() < 0.35) {
-      const deliveredItem = bot.product;
-      bot.hasProduct = false;
-      bot.deliverCount++;
-      const botReward = deliveredItem ? deliveredItem.reward : 2000;
-      bot.earned += botReward;
-      bot.money += botReward;
-      bot.product = null;
-      actionMsg += ` 🎉 配達成功！ (${botReward.toLocaleString()}円GET)`;
-    }
-
-    setMessageWithTap(actionMsg, null);
-    setTimeout(() => advanceNextTurnPlayer(), 1800);
-  }, 1000);
+    moveBotStep();
+  }, 650);
 }
 
 function endGame() {
+  isMatchActive = false;
   if (diceBtn) diceBtn.disabled = true;
   if (cardBtn) cardBtn.disabled = true;
 
-  const allPlayers = [
-    { name: playerState.name, count: playerState.deliverCount, earned: playerState.earned, veh: (VEHICLE_DATA[playerState.vehicleIndex] || VEHICLE_DATA[0]).name },
-    ...botStates.map(b => ({ name: b.name, count: b.deliverCount, earned: b.earned, veh: (VEHICLE_DATA[b.vehicleIndex] || VEHICLE_DATA[0]).name }))
-  ].sort((a, b) => b.earned - a.earned);
+  saveData.totalGames++;
+  persistSaveData();
 
-  const isPlayerWin = allPlayers[0].name === playerState.name;
-  if (winnerMessage) winnerMessage.textContent = isPlayerWin ? "🎉 あなたの勝利！！ おめでとう！" : `😭 ${allPlayers[0].name} の勝ち！ 次回リベンジだ！`;
+  const ranking = [...players]
+    .map(p => ({
+      name: p.name,
+      isBot: p.isBot,
+      count: p.deliverCount,
+      earned: p.earned,
+      veh: (VEHICLE_DATA[p.vehicleIndex] || VEHICLE_DATA[0]).name
+    }))
+    .sort((a, b) => b.earned - a.earned);
+
+  const top = ranking[0];
+  if (winnerMessage) {
+    winnerMessage.textContent = !top.isBot
+      ? `🎉 ${top.name} の優勝！！ おめでとう！`
+      : `😭 ${top.name} の勝ち！ 次回リベンジだ！`;
+  }
 
   if (resultTableBody) {
-    resultTableBody.innerHTML = allPlayers.map((r, index) => `
+    resultTableBody.innerHTML = ranking.map((r, index) => `
       <tr class="${index === 0 ? 'rank-1' : ''}">
         <td>${index + 1}位</td>
-        <td>${r.name}</td>
+        <td>${r.isBot ? "🤖" : "👤"} ${r.name}</td>
         <td>${r.veh}</td>
         <td>${r.count}回</td>
         <td><strong>${r.earned.toLocaleString()}円</strong></td>
@@ -893,43 +1453,33 @@ function endGame() {
   if (resultScreen) resultScreen.removeAttribute("hidden");
 }
 
-function resetGame(goToTitle = false) {
+function startNewMatch(customConfigs = null, roomLabel = "デリバリーバトル") {
+  isMatchActive = true;
   currentTurn = 1;
   turnPlayerIndex = 0;
   isNightMode = false;
+  isMoving = false;
+  turnStartedByDice = false;
+  remainingSteps = 0;
   document.body.classList.remove("night-mode");
 
-  playerState = {
-    name: "あなた", color: "#00c878", position: 0, money: 500, earned: 0, deliverCount: 0,
-    hasProduct: false, product: null, itemHp: 100, turnsHeld: 0, vehicleIndex: 0,
-    cards: [
-      { id: "fixed", name: "🎯 マス指定カード", desc: "1〜6の好きな出目を選んで進める！" },
-      { id: "dash", name: "🚀 ダッシュカード", desc: "サイコロを2個振って大移動できる！" }
-    ]
-  };
-
-  botStates = [
-    { name: "トリピー号", color: "#ff3366", position: 0, money: 500, earned: 0, deliverCount: 0, hasProduct: false, product: null, vehicleIndex: 0, isHuman: false },
-    { name: "ラビィ号", color: "#ffd700", position: 0, money: 500, earned: 0, deliverCount: 0, hasProduct: false, product: null, vehicleIndex: 0, isHuman: false },
-    { name: "ラクダ号", color: "#b366ff", position: 0, money: 500, earned: 0, deliverCount: 0, hasProduct: false, product: null, vehicleIndex: 0, isHuman: false }
-  ];
+  const diffCfg = BOT_DIFFICULTY_CONFIG[currentBotDifficulty] || BOT_DIFFICULTY_CONFIG.normal;
+  if (hudRoomLabel) hudRoomLabel.textContent = `${roomLabel} (${diffCfg.label})`;
 
   generateBoardNodes();
-  createMission();
+  createDefaultPlayers(customConfigs);
+  players.forEach(p => createMissionForPlayer(p));
 
   if (resultScreen) resultScreen.setAttribute("hidden", "true");
+  if (roomScreen) roomScreen.setAttribute("hidden", "true");
+  if (titleScreen) titleScreen.setAttribute("hidden", "true");
 
-  if (goToTitle) {
-    if (titleScreen) titleScreen.removeAttribute("hidden");
-  } else {
-    if (titleScreen) titleScreen.setAttribute("hidden", "true");
-    if (diceBtn) diceBtn.disabled = false;
-    if (cardBtn) cardBtn.disabled = false;
-  }
+  beginActivePlayerTurn();
+  resizeCanvas();
 }
 
 // ========================================
-// 10. カード機能 ＆ 各種モーダル
+// 12. カード・クイズ・お店・車庫・図鑑・ルームモーダル
 // ========================================
 function getRandomCard() {
   const pool = [
@@ -941,16 +1491,17 @@ function getRandomCard() {
 }
 
 function openCardScreen() {
-  if (!cardScreen || !cardList) return;
+  const p = getActivePlayer();
+  if (!p || p.isBot || !cardScreen || !cardList) return;
   cardList.innerHTML = "";
 
-  if (playerState.cards.length === 0) {
+  if (p.cards.length === 0) {
     cardList.innerHTML = `<p style="text-align:center; color:#666; width:100%;">持っているカードはありません。</p>`;
   } else {
-    playerState.cards.forEach((card, index) => {
+    p.cards.forEach((card, index) => {
       const cardEl = document.createElement("div");
       cardEl.className = "shop-product";
-      const canUse = !isMoving && turnPlayerIndex === myPlayerIndex && !turnStartedByDice;
+      const canUse = !isMoving && !turnStartedByDice;
 
       cardEl.innerHTML = `
         <h2>${card.name}</h2>
@@ -970,10 +1521,12 @@ function openCardScreen() {
 }
 
 function useCard(index) {
-  const card = playerState.cards[index];
+  const p = getActivePlayer();
+  if (!p) return;
+  const card = p.cards[index];
   if (!card) return;
 
-  playerState.cards.splice(index, 1);
+  p.cards.splice(index, 1);
   closeCardScreen();
 
   if (card.id === "fixed") {
@@ -988,9 +1541,9 @@ function useCard(index) {
     forcedSteps = roll1 + roll2;
     setMessageWithTap(`🚀 ダッシュカード発動！ 出目: ${roll1} + ${roll2} = ${forcedSteps}！`, () => rollDice());
   } else if (card.id === "repair") {
-    if (playerState.hasProduct) {
-      playerState.itemHp = Math.min(100, playerState.itemHp + 50);
-      setMessageWithTap(`🛠️ 特産品を修理した！ 耐久度がHP:${playerState.itemHp}%に回復！`, null);
+    if (p.hasProduct) {
+      p.itemHp = Math.min(100, p.itemHp + 50);
+      setMessageWithTap(`🛠️ 特産品を修理した！ 耐久度がHP:${p.itemHp}%に回復！`, null);
     } else {
       setMessageWithTap(`🛠️ カードを使ったが、運んでいる特産品がなかった！`, null);
     }
@@ -1018,33 +1571,45 @@ function openQuizModal() {
 }
 
 function answerQuiz(selected, correct) {
+  const p = getActivePlayer();
   if (quizScreen) quizScreen.setAttribute("hidden", "true");
   if (selected === correct) {
-    playerState.money += 300;
+    if (p) p.money += 300;
     setMessageWithTap(`🎉 クイズ大正解！ ボーナス 300円 を獲得！`, () => advanceNextTurnPlayer());
   } else {
     setMessageWithTap(`😭 残念！ 正解は 【${correct}番】 でした！`, () => advanceNextTurnPlayer());
   }
 }
 
+let currentShopLineup = [];
+
 function openShopScreen() {
-  if (!shopScreen) return;
-  const town = getTownByNodeId(playerState.position);
-  if (shopTitle) shopTitle.textContent = `🏪 ${town.area}のお店マス`;
+  const p = getActivePlayer();
+  if (!shopScreen || !p) return;
+  const currentNode = boardNodes[p.position];
+  if (shopTitle) shopTitle.textContent = `🏪 ${currentNode.municipality}のお店マス (${currentNode.area})`;
+
+  const pool = [...(shopItemsByArea[currentNode.area] || shopItemsByArea["東部"])];
+  for (let i = pool.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [pool[i], pool[j]] = [pool[j], pool[i]];
+  }
+  currentShopLineup = pool.slice(0, 3);
+
   shopScreen.removeAttribute("hidden");
-  if (shopMoney) shopMoney.textContent = `${playerState.money}円`;
-  renderShopProducts(town.area);
+  if (shopMoney) shopMoney.textContent = `${p.money}円`;
+  renderShopProducts();
 }
 
-function renderShopProducts(areaName) {
-  if (!shopProductsContainer) return;
+function renderShopProducts() {
+  const p = getActivePlayer();
+  if (!shopProductsContainer || !p) return;
   shopProductsContainer.innerHTML = "";
-  const items = shopItemsByArea[areaName] || shopItemsByArea["東部"];
 
-  items.forEach(item => {
+  currentShopLineup.forEach(item => {
     const card = document.createElement("div");
     card.className = "shop-product";
-    const canBuy = playerState.money >= item.price && !playerState.hasProduct;
+    const canBuy = p.money >= item.price && !p.hasProduct;
 
     card.innerHTML = `
       <h2>${item.name}</h2>
@@ -1052,7 +1617,7 @@ function renderShopProducts(areaName) {
       <div class="product-desc">${item.desc}</div>
       <div class="product-price">🪙 ${item.price}円</div>
       <button class="shop-buy" ${canBuy ? "" : "disabled"}>
-        ${playerState.hasProduct ? "所持中" : (playerState.money < item.price ? "所持金不足" : "仕入れる")}
+        ${p.hasProduct ? "所持中" : (p.money < item.price ? "所持金不足" : "仕入れる")}
       </button>
     `;
     const buyBtn = card.querySelector(".shop-buy");
@@ -1062,16 +1627,18 @@ function renderShopProducts(areaName) {
 }
 
 function buyProduct(item) {
-  if (playerState.money < item.price || playerState.hasProduct) return;
-  playerState.money -= item.price;
-  playerState.hasProduct = true;
-  playerState.product = item;
-  playerState.itemHp = 100;
-  playerState.turnsHeld = 0;
+  const p = getActivePlayer();
+  if (!p || p.money < item.price || p.hasProduct) return;
+  p.money -= item.price;
+  p.hasProduct = true;
+  p.product = item;
+  p.itemHp = 100;
+  p.turnsHeld = 0;
 
-  unlockedProducts.add(item.id);
-  createMission();
-  renderShopProducts(getTownByNodeId(playerState.position).area);
+  unlockProductInZukan(item.id);
+  createMissionForPlayer(p);
+  if (shopMoney) shopMoney.textContent = `${p.money}円`;
+  renderShopProducts();
 }
 
 function closeShopScreen() {
@@ -1081,22 +1648,26 @@ function closeShopScreen() {
 }
 
 function openGarageScreen() {
-  if (!garageScreen) return;
-  const node = boardNodes[playerState.position];
-  if (garageTitle) garageTitle.textContent = `🔧 ${node.spotName || "車庫マス"}`;
+  const p = getActivePlayer();
+  if (!garageScreen || !p) return;
+  const node = boardNodes[p.position];
+  if (garageTitle) garageTitle.textContent = `🔧 ${node.municipality}・${node.spotName || "車庫マス"}`;
   garageScreen.removeAttribute("hidden");
-  if (garageMoney) garageMoney.textContent = `${playerState.money}円`;
+  if (garageMoney) garageMoney.textContent = `${p.money}円`;
+  const curVeh = VEHICLE_DATA[p.vehicleIndex] || VEHICLE_DATA[0];
+  if (garageCurrentVehicle) garageCurrentVehicle.textContent = `${curVeh.icon} ${curVeh.name}`;
   renderGarageUpgrades();
 }
 
 function renderGarageUpgrades() {
-  if (!garageUpgradesContainer) return;
+  const p = getActivePlayer();
+  if (!garageUpgradesContainer || !p) return;
   garageUpgradesContainer.innerHTML = "";
   VEHICLE_DATA.forEach((veh, index) => {
     const card = document.createElement("div");
     card.className = "shop-product";
-    const isCurrent = playerState.vehicleIndex === index;
-    const canUpgrade = !isCurrent && playerState.vehicleIndex < index && playerState.money >= veh.cost;
+    const isCurrent = p.vehicleIndex === index;
+    const canUpgrade = !isCurrent && p.vehicleIndex < index && p.money >= veh.cost;
 
     card.innerHTML = `
       <h2>${veh.name}</h2>
@@ -1104,7 +1675,7 @@ function renderGarageUpgrades() {
       <div class="product-desc">${veh.desc}</div>
       <div class="product-price">${veh.cost === 0 ? "無料" : `🪙 ${veh.cost}円`}</div>
       <button class="shop-buy" ${canUpgrade ? "" : "disabled"}>
-        ${isCurrent ? "使用中" : (playerState.vehicleIndex > index ? "所有済み" : (playerState.money < veh.cost ? "所持金不足" : "ランクアップ"))}
+        ${isCurrent ? "使用中" : (p.vehicleIndex > index ? "所有済み" : (p.money < veh.cost ? "所持金不足" : "ランクアップ"))}
       </button>
     `;
     const buyBtn = card.querySelector(".shop-buy");
@@ -1114,9 +1685,13 @@ function renderGarageUpgrades() {
 }
 
 function buyVehicleUpgrade(index, veh) {
-  if (playerState.money < veh.cost || playerState.vehicleIndex >= index) return;
-  playerState.money -= veh.cost;
-  playerState.vehicleIndex = index;
+  const p = getActivePlayer();
+  if (!p || p.money < veh.cost || p.vehicleIndex >= index) return;
+  p.money -= veh.cost;
+  p.vehicleIndex = index;
+  const curVeh = VEHICLE_DATA[p.vehicleIndex] || VEHICLE_DATA[0];
+  if (garageMoney) garageMoney.textContent = `${p.money}円`;
+  if (garageCurrentVehicle) garageCurrentVehicle.textContent = `${curVeh.icon} ${curVeh.name}`;
   renderGarageUpgrades();
 }
 
@@ -1173,38 +1748,112 @@ function closeBranchChoice() {
   if (branchOverlay) { branchOverlay.remove(); branchOverlay = null; }
 }
 
+// 図鑑画面（写真画像＋鳥取県公式ガイドリンク付き）
 function openZukanScreen() {
   if (!zukanGrid) return;
   zukanGrid.innerHTML = "";
   ALL_PRODUCTS_MASTER.forEach(item => {
-    const isUnlocked = unlockedProducts.has(item.id);
+    const isUnlocked = saveData.unlockedIds.includes(item.id);
     const card = document.createElement("div");
     card.className = `zukan-card ${isUnlocked ? "" : "locked"}`;
-    card.innerHTML = `
-      <div style="font-size:36px;">${isUnlocked ? item.icon : "❓"}</div>
-      <h3 style="margin:6px 0; font-size:15px; color:#58351b;">${isUnlocked ? item.name : "？？？？"}</h3>
-      <p style="margin:0; font-size:11px; color:#666;">${isUnlocked ? item.desc : "一度仕入れると図鑑が解放されるよ！"}</p>
-    `;
+
+    if (isUnlocked) {
+      card.innerHTML = `
+        <div>
+          <div class="zukan-img-box">
+            <img src="${item.img}" alt="${item.name}" onerror="this.style.display='none'; this.nextElementSibling.style.display='block';">
+            <div class="zukan-emoji-fallback" style="display:none;">${item.icon}</div>
+          </div>
+          <h3 style="margin:4px 0; font-size:15px; color:#58351b;">${item.icon} ${item.name}</h3>
+          <p style="margin:0; font-size:11px; color:#555; line-height:1.4; text-align:left;">${item.desc}</p>
+        </div>
+        <div>
+          <a href="${item.url}" target="_blank" rel="noopener noreferrer" class="zukan-link-btn">🔗 鳥取公式ガイドで詳しく見る</a>
+        </div>
+      `;
+    } else {
+      card.innerHTML = `
+        <div>
+          <div class="zukan-img-box">
+            <div class="zukan-emoji-fallback">❓</div>
+          </div>
+          <h3 style="margin:4px 0; font-size:15px; color:#777;">？？？？（${item.area}）</h3>
+          <p style="margin:0; font-size:11px; color:#888; line-height:1.4;">${item.area}のお店マスで仕入れると、実物写真と詳しい解説が解放されるよ！</p>
+        </div>
+      `;
+    }
     zukanGrid.appendChild(card);
   });
   if (zukanScreen) zukanScreen.removeAttribute("hidden");
 }
 
+// ルーム画面操作
+function generateRoomCode() {
+  currentRoomCode = String(Math.floor(1000 + Math.random() * 9000));
+  if (roomCodeDisplay) roomCodeDisplay.textContent = currentRoomCode;
+}
+
+function openRoomScreen() {
+  generateRoomCode();
+  if (roomBotDiffSelect) roomBotDiffSelect.value = currentBotDifficulty;
+  if (roomScreen) roomScreen.removeAttribute("hidden");
+}
+
+function setBotDifficulty(diff) {
+  if (!BOT_DIFFICULTY_CONFIG[diff]) return;
+  currentBotDifficulty = diff;
+  diffBtns.forEach(btn => {
+    btn.classList.toggle("active", btn.dataset.diff === diff);
+  });
+  if (roomBotDiffSelect) roomBotDiffSelect.value = diff;
+}
+
 // ========================================
-// 11. イベントリスナー＆起動処理
+// 13. イベントリスナー＆起動処理
 // ========================================
-// 画面上のマルチプレイ関連要素を安全に自動削除
-if (multiMenuBtn) multiMenuBtn.remove();
-if (multiScreen) multiScreen.remove();
+if (tapHint) tapHint.style.display = "none";
+createZoomToggleButton();
+loadSaveData();
+
+diffBtns.forEach(btn => {
+  btn.addEventListener("click", () => {
+    setBotDifficulty(btn.dataset.diff);
+  });
+});
+
+let lastMatchConfigs = null;
+let lastRoomLabel = "デリバリーバトル";
 
 if (startGameBtn) {
   startGameBtn.onclick = () => {
-    playerState.name = "あなた";
-    if (titleScreen) titleScreen.setAttribute("hidden", "true");
-    if (diceBtn) diceBtn.disabled = false;
-    if (cardBtn) cardBtn.disabled = false;
-    createMission();
-    resizeCanvas();
+    lastMatchConfigs = null;
+    lastRoomLabel = "ひとりモード";
+    startNewMatch(null, lastRoomLabel);
+  };
+}
+
+if (roomMenuBtn) roomMenuBtn.onclick = openRoomScreen;
+if (roomCloseBtn) roomCloseBtn.onclick = () => roomScreen && roomScreen.setAttribute("hidden", "true");
+if (roomReturnBtn) roomReturnBtn.onclick = () => roomScreen && roomScreen.setAttribute("hidden", "true");
+if (regenRoomCodeBtn) regenRoomCodeBtn.onclick = generateRoomCode;
+
+if (startRoomGameBtn) {
+  startRoomGameBtn.onclick = () => {
+    if (roomBotDiffSelect) {
+      setBotDifficulty(roomBotDiffSelect.value);
+    }
+    const configs = [];
+    for (let i = 0; i < 4; i++) {
+      const nameInput = document.getElementById(`roomName${i}`);
+      const typeSelect = document.getElementById(`roomType${i}`);
+      configs.push({
+        name: nameInput ? nameInput.value.trim() || `プレイヤー${i + 1}` : `プレイヤー${i + 1}`,
+        isBot: typeSelect ? (typeSelect.value === "bot") : (i > 0)
+      });
+    }
+    lastMatchConfigs = configs;
+    lastRoomLabel = `ルーム #${currentRoomCode}`;
+    startNewMatch(lastMatchConfigs, lastRoomLabel);
   };
 }
 
@@ -1225,8 +1874,17 @@ if (cardBtn) cardBtn.onclick = openCardScreen;
 if (cardCloseBtn) cardCloseBtn.onclick = closeCardScreen;
 if (cardReturnBtn) cardReturnBtn.onclick = closeCardScreen;
 
-if (replayBtn) replayBtn.onclick = () => resetGame(false);
-if (restartBtn) restartBtn.onclick = () => resetGame(true);
+if (replayBtn) {
+  replayBtn.onclick = () => {
+    startNewMatch(lastMatchConfigs, lastRoomLabel);
+  };
+}
+
+if (restartBtn) {
+  restartBtn.onclick = () => {
+    returnToHomeScreen(true);
+  };
+}
 
 if (diceBtn) diceBtn.onclick = rollDice;
 window.onresize = resizeCanvas;
@@ -1241,5 +1899,6 @@ mapImage.onload = () => {
 mapImage.src = "map.png";
 
 generateBoardNodes();
+createDefaultPlayers();
 resizeCanvas();
 gameLoop();
