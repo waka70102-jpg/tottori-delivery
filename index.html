@@ -99,7 +99,9 @@
       border-radius: 30px; background: linear-gradient(#ffd94e, #ff9f00);
       color: #593513; box-shadow: 0 4px 0 #b96c0b;
       font-size: 16px; font-weight: 900; cursor: pointer;
+      position: relative; z-index: 20;
     }
+    .game-button:active { transform: translateY(2px); }
     .game-button:disabled { opacity: 0.55; cursor: not-allowed; }
 
     /* --- タイトル画面 --- */
@@ -221,6 +223,7 @@
       padding: 12px; overflow-y: auto; background: rgba(20, 45, 48, 0.75);
     }
     .modal-window {
+      position: relative; z-index: 6010;
       width: min(820px, 100%); max-height: 95vh; overflow-y: auto;
       padding: 16px; border: 5px solid #fff1c3; border-radius: 25px;
       background: linear-gradient(#fffdf0, #eaffd5); box-shadow: 0 7px 0 #bf8845, 0 14px 35px #0006;
@@ -305,7 +308,10 @@
     .room-tab-btn.active {
       background: #ff9800; border-color: #e65100; color: #fff; box-shadow: 0 3px 0 #bf360c;
     }
-    .room-box { background: #fff; border: 2px solid #e3b65b; border-radius: 14px; padding: 14px; margin-top: 10px; text-align: left; }
+    .room-box {
+      position: relative; z-index: 6020;
+      background: #fff; border: 2px solid #e3b65b; border-radius: 14px; padding: 14px; margin-top: 10px; text-align: left;
+    }
     .room-code-banner {
       background: #fff8dc; border: 2px dashed #ff9800; border-radius: 12px; padding: 10px;
       text-align: center; margin-bottom: 12px; font-weight: bold; color: #58351b;
@@ -331,8 +337,12 @@
       font-weight: bold; font-size: 14px;
     }
     .room-status-msg {
-      margin-top: 10px; padding: 8px 12px; border-radius: 10px;
-      background: #e3f2fd; color: #0d47a1; font-size: 13px; font-weight: bold; text-align: center;
+      margin-top: 10px; padding: 10px 12px; border-radius: 10px;
+      background: #e3f2fd; border: 2px solid #90caf9; color: #0d47a1; font-size: 13px; font-weight: bold; text-align: center;
+      line-height: 1.5;
+    }
+    .room-status-msg.error {
+      background: #ffebee; border-color: #ef9a9a; color: #c62828;
     }
 
     .quiz-window { text-align: center; color: #422006; }
@@ -380,10 +390,10 @@
     </div>
 
     <div class="title-buttons-container">
-      <button id="startGameBtn" class="pill-btn btn-gamestart">👤 ひとりで遊ぶ</button>
-      <button id="roomMenuBtn" class="pill-btn btn-room">🏠 ルームで遊ぶ</button>
-      <button id="howtoBtn" class="pill-btn btn-howto">📖 あそびかた</button>
-      <button id="zukanBtn" class="pill-btn btn-zukan">📙 特産品図鑑</button>
+      <button id="startGameBtn" type="button" class="pill-btn btn-gamestart">👤 ひとりで遊ぶ</button>
+      <button id="roomMenuBtn" type="button" class="pill-btn btn-room">🏠 ルームで遊ぶ</button>
+      <button id="howtoBtn" type="button" class="pill-btn btn-howto">📖 あそびかた</button>
+      <button id="zukanBtn" type="button" class="pill-btn btn-zukan">📙 特産品図鑑</button>
     </div>
   </div>
 
@@ -394,8 +404,8 @@
     <div class="game-title-bar">
       <div id="hudTitleBar" class="game-title">🚚 <span id="hudRoomLabel">デリバリーバトル</span></div>
       <div class="hud-header-btns">
-        <button id="hudHomeBtn" class="hud-home-btn" title="タイトル画面に戻る">🏠 ホーム</button>
-        <button id="hudToggleBtn" class="hud-toggle-btn">▲</button>
+        <button id="hudHomeBtn" type="button" class="hud-home-btn" title="タイトル画面に戻る">🏠 ホーム</button>
+        <button id="hudToggleBtn" type="button" class="hud-toggle-btn">▲</button>
       </div>
     </div>
     <div class="hud-content">
@@ -430,8 +440,8 @@
   </div>
 
   <div class="game-controls">
-    <button id="cardBtn" class="game-button" style="background: linear-gradient(#64b5f6, #1976d2); color:#fff; box-shadow:0 4px 0 #0d47a1;">🎴 カード(2)</button>
-    <button id="diceBtn" class="game-button">🎲 サイコロ</button>
+    <button id="cardBtn" type="button" class="game-button" style="background: linear-gradient(#64b5f6, #1976d2); color:#fff; box-shadow:0 4px 0 #0d47a1;">🎴 カード(2)</button>
+    <button id="diceBtn" type="button" class="game-button">🎲 サイコロ</button>
   </div>
 
   <!-- オンライン通信対戦モーダル -->
@@ -443,7 +453,7 @@
           <h1>ルームで通信対戦（最大4人）</h1>
           <p>別の端末から4桁のルーム番号を入力して一緒に遊べるよ！</p>
         </div>
-        <button id="roomCloseBtn" class="modal-close">×</button>
+        <button id="roomCloseBtn" type="button" class="modal-close">×</button>
       </header>
 
       <!-- タブ切り替え -->
@@ -457,7 +467,7 @@
         <div class="room-input-group" style="flex-direction:row; align-items:center; flex-wrap:wrap;">
           <label for="hostNameInput">あなたの名前：</label>
           <input type="text" id="hostNameInput" value="ホスト" maxlength="8" style="flex:1; min-width:120px;">
-          <button type="button" id="openHostRoomBtn" class="game-button" style="min-height:40px; padding:6px 16px; font-size:14px;">📡 部屋を作成する</button>
+          <button type="button" id="openHostRoomBtn" class="game-button" style="min-height:42px; padding:6px 16px; font-size:14px;">📡 部屋を作成する</button>
         </div>
 
         <div id="hostLobbyArea" hidden>
@@ -479,7 +489,7 @@
           </div>
 
           <div id="hostMemberList" class="room-member-list"></div>
-          <div id="hostStatusMsg" class="room-status-msg">他のプレイヤーの参加を待っています…（1人＋Botでもすぐ開始できます）</div>
+          <div id="hostStatusMsg" class="room-status-msg">他のプレイヤーの参加を待っています…</div>
         </div>
       </div>
 
@@ -498,8 +508,8 @@
       </div>
 
       <footer class="modal-footer">
-        <button id="roomReturnBtn" class="modal-return" style="background:#888; border-color:#555; box-shadow:0 4px 0 #444;">閉じる</button>
-        <button id="startRoomGameBtn" class="game-button" hidden>🚀 全員そろったら出発！</button>
+        <button id="roomReturnBtn" type="button" class="modal-return" style="background:#888; border-color:#555; box-shadow:0 4px 0 #444;">閉じる</button>
+        <button id="startRoomGameBtn" type="button" class="game-button" hidden>🚀 全員そろったら出発！</button>
       </footer>
     </div>
   </div>
@@ -513,7 +523,7 @@
           <h1>あそびかた</h1>
           <p>ルールを覚えて鳥取No.1配達員を目指そう！</p>
         </div>
-        <button id="howtoCloseBtn" class="modal-close">×</button>
+        <button id="howtoCloseBtn" type="button" class="modal-close">×</button>
       </header>
       <div class="howto-content" style="margin-top:12px;">
         <div class="howto-section">
@@ -536,7 +546,7 @@
         </div>
       </div>
       <footer class="modal-footer">
-        <button id="howtoReturnBtn" class="modal-return">閉じる</button>
+        <button id="howtoReturnBtn" type="button" class="modal-return">閉じる</button>
       </footer>
     </div>
   </div>
@@ -550,12 +560,12 @@
           <h1>とっとり特産品ずかん（全16種）</h1>
           <p>仕入れた特産品は自動保存！写真や公式紹介ページで詳しく学べるよ！</p>
         </div>
-        <button id="zukanCloseBtn" class="modal-close">×</button>
+        <button id="zukanCloseBtn" type="button" class="modal-close">×</button>
       </header>
       <div id="zukanGrid" class="zukan-grid"></div>
       <footer class="modal-footer">
         <span style="font-size:12px; font-weight:bold; color:#666;">※データはブラウザに自動保存されます</span>
-        <button id="zukanReturnBtn" class="modal-return">閉じる</button>
+        <button id="zukanReturnBtn" type="button" class="modal-return">閉じる</button>
       </footer>
     </div>
   </div>
@@ -569,13 +579,13 @@
           <h1 id="shopTitle">ご当地お店マス</h1>
           <p id="shopSubTitle">地域の特産品を仕入れて配達しよう！</p>
         </div>
-        <button id="shopCloseBtn" class="modal-close">×</button>
+        <button id="shopCloseBtn" type="button" class="modal-close">×</button>
       </header>
       <div class="shop-status"><span>🪙 所持金</span><strong id="shopMoney">500円</strong></div>
       <div id="shopProducts" class="shop-products"></div>
       <footer class="modal-footer">
         <p id="shopMessage" style="flex:1; font-weight:bold; color:#65361d;">どの特産品を仕入れる？</p>
-        <button id="shopReturnBtn" class="modal-return">🗺️ マップに戻る</button>
+        <button id="shopReturnBtn" type="button" class="modal-return">🗺️ マップに戻る</button>
       </footer>
     </div>
   </div>
@@ -589,7 +599,7 @@
           <h1 id="garageTitle">鳥取駅 車庫マス</h1>
           <p>乗り物をランクアップして配達を有利にしよう！</p>
         </div>
-        <button id="garageCloseBtn" class="modal-close">×</button>
+        <button id="garageCloseBtn" type="button" class="modal-close">×</button>
       </header>
       <div class="shop-status">
         <span>🪙 所持金: <strong id="garageMoney">500円</strong></span>
@@ -598,7 +608,7 @@
       <div id="garageUpgrades" class="shop-products"></div>
       <footer class="modal-footer">
         <p id="garageMessage" style="flex:1; font-weight:bold; color:#65361d;">車庫でメンテナンス！乗り物をパワーアップする？</p>
-        <button id="garageReturnBtn" class="modal-return">🗺️ 出発する</button>
+        <button id="garageReturnBtn" type="button" class="modal-return">🗺️ 出発する</button>
       </footer>
     </div>
   </div>
@@ -612,11 +622,11 @@
           <h1>手持ちカード</h1>
           <p>カードを使ってゲームを有利に進めよう！</p>
         </div>
-        <button id="cardCloseBtn" class="modal-close">×</button>
+        <button id="cardCloseBtn" type="button" class="modal-close">×</button>
       </header>
       <div id="cardList" class="shop-products" style="margin-top:14px;"></div>
       <footer class="modal-footer">
-        <button id="cardReturnBtn" class="modal-return">閉じる</button>
+        <button id="cardReturnBtn" type="button" class="modal-return">閉じる</button>
       </footer>
     </div>
   </div>
@@ -648,8 +658,8 @@
         <tbody id="resultTableBody"></tbody>
       </table>
       <div class="result-actions">
-        <button id="replayBtn" class="game-button">🔄 もう一回遊ぶ</button>
-        <button id="restartBtn" class="game-button" style="background: linear-gradient(#64b5f6, #1976d2); color:#fff; box-shadow:0 4px 0 #0d47a1;">🏠 タイトルに戻る</button>
+        <button id="replayBtn" type="button" class="game-button">🔄 もう一回遊ぶ</button>
+        <button id="restartBtn" type="button" class="game-button" style="background: linear-gradient(#64b5f6, #1976d2); color:#fff; box-shadow:0 4px 0 #0d47a1;">🏠 タイトルに戻る</button>
       </div>
     </div>
   </div>
