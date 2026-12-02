@@ -22,13 +22,28 @@ const playerRankTitle = document.getElementById("playerRankTitle");
 const zukanProgressText = document.getElementById("zukanProgressText");
 const totalDeliverText = document.getElementById("totalDeliverText");
 
+// ルーム通信対戦UI
 const roomScreen = document.getElementById("roomScreen");
 const roomCloseBtn = document.getElementById("roomCloseBtn");
 const roomReturnBtn = document.getElementById("roomReturnBtn");
+const tabCreateRoom = document.getElementById("tabCreateRoom");
+const tabJoinRoom = document.getElementById("tabJoinRoom");
+const hostPanel = document.getElementById("hostPanel");
+const guestPanel = document.getElementById("guestPanel");
+
+const hostNameInput = document.getElementById("hostNameInput");
+const openHostRoomBtn = document.getElementById("openHostRoomBtn");
+const hostLobbyArea = document.getElementById("hostLobbyArea");
 const roomCodeDisplay = document.getElementById("roomCodeDisplay");
-const regenRoomCodeBtn = document.getElementById("regenRoomCodeBtn");
-const startRoomGameBtn = document.getElementById("startRoomGameBtn");
+const hostMemberList = document.getElementById("hostMemberList");
+const hostStatusMsg = document.getElementById("hostStatusMsg");
 const roomBotDiffSelect = document.getElementById("roomBotDiffSelect");
+const startRoomGameBtn = document.getElementById("startRoomGameBtn");
+
+const guestNameInput = document.getElementById("guestNameInput");
+const joinRoomCodeInput = document.getElementById("joinRoomCodeInput");
+const joinRoomBtn = document.getElementById("joinRoomBtn");
+const guestStatusMsg = document.getElementById("guestStatusMsg");
 
 const howtoScreen = document.getElementById("howtoScreen");
 const howtoCloseBtn = document.getElementById("howtoCloseBtn");
@@ -109,6 +124,7 @@ const SHORTCUT_LENGTH = 5;
 const MILKY_WAY_LENGTH = 10;
 
 const STORAGE_KEY = "tottori_delivery_save_v1";
+const PEER_PREFIX = "tottori-delivery-room-";
 
 const BOT_DIFFICULTY_CONFIG = {
   easy: {
@@ -170,7 +186,6 @@ const TOTTORI_QUIZZES = [
   { question: "神話「因幡の白うさぎ」の舞台となった、鳥取市の美しい海岸は？", options: ["1. 白兎海岸", "2. 浦富海岸", "3. 弓ヶ浜"], answer: 1 }
 ];
 
-// 全16種類の特産品マスター（画像パス・公式紹介リンク・豆知識付き）
 const ALL_PRODUCTS_MASTER = [
   {
     id: "pudding", name: "砂プリン", icon: "🍮", area: "東部",
@@ -383,7 +398,275 @@ function updateTitleRankBadge() {
 }
 
 // ========================================
-// 4. ゲーム状態変数
+// 4. オンライン通信対戦（PeerJS）状態管理
+// ========================================
+let netRole = "local"; // "local" | "host" | "guest"
+let myPlayerIndex = 0; // 自分の操作担当インデックス（0〜3）
+let peerInstance = null;
+let hostConnections = []; // ホスト側: [{ conn, peerId, name, playerIndex }]
+let guestConnection = null; // ゲスト側: DataConnection
+let lobbyParticipants = []; // [{ name, isRemote, peerId }]
+let lastBroadcastTime = 0;
+let lastMessageTextCache = "";
+let lastTapHintVisible = false;
+
+function cleanupNetwork() {
+  hostConnections.forEach(c => {
+    try { c.conn.close(); } catch (e) {}
+  });
+  hostConnections = [];
+  if (guestConnection) {
+    try { guestConnection.close(); } catch (e) {}
+    guestConnection = null;
+  }
+  if (peerInstance) {
+    try { peerInstance.destroy(); } catch (e) {}
+    peerInstance = null;
+  }
+  netRole = "local";
+  myPlayerIndex = 0;
+  lobbyParticipants = [];
+}
+
+function isMyTurnToOperate() {
+  if (netRole === "local") {
+    const ap = getActivePlayer();
+    return ap && !ap.isBot;
+  }
+  return turnPlayerIndex === myPlayerIndex;
+}
+
+function broadcastStateToGuests(force = false) {
+  if (netRole !== "host" || hostConnections.length === 0) return;
+  const now = Date.now();
+  if (!force && now - lastBroadcastTime < 120) return;
+  lastBroadcastTime = now;
+
+  const payload = {
+    type: "SYNC_STATE",
+    currentTurn,
+    turnPlayerIndex,
+    isNightMode,
+    currentBotDifficulty,
+    boardNodes,
+    players: players.map(p => ({
+      id: p.id,
+      name: p.name,
+      isBot: p.isBot,
+      isRemote: !!p.isRemote,
+      color: p.color,
+      position: p.position,
+      money: p.money,
+      earned: p.earned,
+      deliverCount: p.deliverCount,
+      hasProduct: p.hasProduct,
+      product: p.product,
+      itemHp: p.itemHp,
+      turnsHeld: p.turnsHeld,
+      vehicleIndex: p.vehicleIndex,
+      mission: p.mission,
+      cards: p.cards
+    })),
+    msgText: messageText ? messageText.textContent : "",
+    tapHintVisible: tapHint ? !tapHint.hasAttribute("hidden") : false,
+    isMoving,
+    turnStartedByDice
+  };
+
+  hostConnections.forEach(item => {
+    if (item.conn && item.conn.open) {
+      item.conn.send(payload);
+    }
+  });
+}
+
+function broadcastEventToGuests(eventData) {
+  if (netRole !== "host") return;
+  hostConnections.forEach(item => {
+    if (item.conn && item.conn.open) {
+      item.conn.send(eventData);
+    }
+  });
+}
+
+function handleGuestIncomingData(data) {
+  if (!data || typeof data !== "object") return;
+
+  if (data.type === "LOBBY_UPDATE") {
+    if (guestStatusMsg) {
+      guestStatusMsg.removeAttribute("hidden");
+      guestStatusMsg.textContent = `✅ ルーム #${data.roomCode} に参加中！現在の参加者: ${data.names.join(" / ")}（ホストの開始待ち…）`;
+    }
+  } else if (data.type === "START_MATCH") {
+    myPlayerIndex = data.assignedIndex;
+    isMatchActive = true;
+    boardNodes = data.boardNodes;
+    currentTurn = 1;
+    turnPlayerIndex = 0;
+    isNightMode = false;
+    document.body.classList.remove("night-mode");
+
+    if (hudRoomLabel) hudRoomLabel.textContent = `ルーム #${data.roomCode} (${myPlayerIndex + 1}P)`;
+    if (roomScreen) roomScreen.setAttribute("hidden", "true");
+    if (titleScreen) titleScreen.setAttribute("hidden", "true");
+    if (resultScreen) resultScreen.setAttribute("hidden", "true");
+
+    applySyncedPlayers(data.players, true);
+    resizeCanvas();
+  } else if (data.type === "SYNC_STATE") {
+    currentTurn = data.currentTurn;
+    turnPlayerIndex = data.turnPlayerIndex;
+    if (data.isNightMode && !isNightMode) {
+      isNightMode = true;
+      document.body.classList.add("night-mode");
+    }
+    applySyncedPlayers(data.players, false);
+
+    if (messageText && data.msgText) {
+      messageText.textContent = data.msgText;
+    }
+    if (tapHint) {
+      if (data.tapHintVisible && isMyTurnToOperate()) {
+        tapHint.removeAttribute("hidden");
+        tapHint.style.display = "";
+      } else {
+        tapHint.setAttribute("hidden", "true");
+        tapHint.style.display = "none";
+      }
+    }
+
+    const canAct = isMyTurnToOperate() && !data.isMoving && !data.turnStartedByDice;
+    if (diceBtn) diceBtn.disabled = !canAct;
+    if (cardBtn) cardBtn.disabled = !canAct;
+    updateHUD();
+  } else if (data.type === "OPEN_REMOTE_MODAL") {
+    if (data.targetPlayerIndex === myPlayerIndex) {
+      if (data.modal === "shop") {
+        currentShopLineup = data.lineup;
+        if (shopTitle) shopTitle.textContent = data.title;
+        if (shopMoney) shopMoney.textContent = `${players[myPlayerIndex].money}円`;
+        renderShopProducts();
+        if (shopScreen) shopScreen.removeAttribute("hidden");
+      } else if (data.modal === "garage") {
+        if (garageTitle) garageTitle.textContent = data.title;
+        if (garageMoney) garageMoney.textContent = `${players[myPlayerIndex].money}円`;
+        const curVeh = VEHICLE_DATA[players[myPlayerIndex].vehicleIndex] || VEHICLE_DATA[0];
+        if (garageCurrentVehicle) garageCurrentVehicle.textContent = `${curVeh.icon} ${curVeh.name}`;
+        renderGarageUpgrades();
+        if (garageScreen) garageScreen.removeAttribute("hidden");
+      } else if (data.modal === "quiz") {
+        openQuizModal(data.quiz);
+      } else if (data.modal === "branch") {
+        showBranchChoice();
+      }
+    }
+  } else if (data.type === "END_GAME") {
+    showResultModalWithRanking(data.ranking);
+  }
+}
+
+function applySyncedPlayers(syncedList, snapPosition = false) {
+  if (!Array.isArray(syncedList)) return;
+  if (players.length !== syncedList.length) {
+    players = syncedList.map(sp => {
+      const node = boardNodes[sp.position] || { x: 1220, y: 320 };
+      return {
+        ...sp,
+        visualX: node.x,
+        visualY: node.y,
+        hop: 0
+      };
+    });
+  } else {
+    syncedList.forEach((sp, i) => {
+      const target = players[i];
+      Object.assign(target, sp);
+      if (snapPosition && boardNodes[sp.position]) {
+        target.visualX = boardNodes[sp.position].x;
+        target.visualY = boardNodes[sp.position].y;
+      }
+    });
+  }
+}
+
+function handleHostIncomingAction(conn, data) {
+  if (netRole !== "host" || !data || typeof data !== "object") return;
+  const senderEntry = hostConnections.find(c => c.conn === conn);
+
+  if (data.type === "JOIN_REQUEST") {
+    if (isMatchActive) {
+      conn.send({ type: "JOIN_REJECTED", reason: "すでに対戦が始まっています。" });
+      return;
+    }
+    if (lobbyParticipants.length >= 4) {
+      conn.send({ type: "JOIN_REJECTED", reason: "ルームが満員（4人）です。" });
+      return;
+    }
+    const assignedIdx = lobbyParticipants.length;
+    const guestName = (data.name || `ゲスト${assignedIdx}`).slice(0, 8);
+    lobbyParticipants.push({ name: guestName, isRemote: true, peerId: conn.peer });
+    hostConnections.push({ conn, peerId: conn.peer, name: guestName, playerIndex: assignedIdx });
+    updateHostLobbyUI();
+    return;
+  }
+
+  if (!senderEntry || senderEntry.playerIndex !== turnPlayerIndex) return;
+
+  if (data.type === "ACTION_ROLL_DICE") {
+    forcedSteps = data.forcedSteps || null;
+    executeRollDiceCore();
+  } else if (data.type === "ACTION_TAP_NEXT") {
+    handleTapProgress(true);
+  } else if (data.type === "ACTION_BUY_PRODUCT") {
+    const p = players[turnPlayerIndex];
+    const item = data.item;
+    if (p && item && p.money >= item.price && !p.hasProduct) {
+      p.money -= item.price;
+      p.hasProduct = true;
+      p.product = item;
+      p.itemHp = 100;
+      p.turnsHeld = 0;
+      createMissionForPlayer(p);
+      broadcastStateToGuests(true);
+    }
+  } else if (data.type === "ACTION_CLOSE_SHOP") {
+    nodeClosedThisTurn = true;
+    advanceNextTurnPlayer();
+  } else if (data.type === "ACTION_BUY_GARAGE") {
+    const p = players[turnPlayerIndex];
+    const veh = VEHICLE_DATA[data.index];
+    if (p && veh && p.money >= veh.cost && p.vehicleIndex < data.index) {
+      p.money -= veh.cost;
+      p.vehicleIndex = data.index;
+      broadcastStateToGuests(true);
+    }
+  } else if (data.type === "ACTION_CLOSE_GARAGE") {
+    nodeClosedThisTurn = true;
+    advanceNextTurnPlayer();
+  } else if (data.type === "ACTION_ANSWER_QUIZ") {
+    answerQuiz(data.selected, data.correct);
+  } else if (data.type === "ACTION_BRANCH_CHOICE") {
+    selectedBranchRoute = data.route;
+    movePlayerStep();
+  } else if (data.type === "ACTION_USE_CARD") {
+    const p = players[turnPlayerIndex];
+    if (p && p.cards[data.index]) {
+      const card = p.cards[data.index];
+      p.cards.splice(data.index, 1);
+      if (card.id === "repair") {
+        if (p.hasProduct) p.itemHp = Math.min(100, p.itemHp + 50);
+        setMessageWithTap(`🛠️ ${p.name} が特産品を修理した！`, null);
+        broadcastStateToGuests(true);
+      } else {
+        forcedSteps = data.forcedSteps || 3;
+        executeRollDiceCore();
+      }
+    }
+  }
+}
+
+// ========================================
+// 5. ゲーム状態変数
 // ========================================
 const BASE_MAP_WIDTH = 1695;
 const BASE_MAP_HEIGHT = 928;
@@ -419,10 +702,10 @@ let branchOverlay = null;
 
 function createDefaultPlayers(customConfigs = null) {
   const configs = customConfigs || [
-    { name: "あなた", isBot: false },
-    { name: "トリピー号", isBot: true },
-    { name: "ラビィ号", isBot: true },
-    { name: "ラクダ号", isBot: true }
+    { name: "あなた", isBot: false, isRemote: false },
+    { name: "トリピー号", isBot: true, isRemote: false },
+    { name: "ラビィ号", isBot: true, isRemote: false },
+    { name: "ラクダ号", isBot: true, isRemote: false }
   ];
 
   const startX = boardNodes[0] ? boardNodes[0].x : 1220;
@@ -432,6 +715,7 @@ function createDefaultPlayers(customConfigs = null) {
     id: idx,
     name: cfg.name || `プレイヤー${idx + 1}`,
     isBot: !!cfg.isBot,
+    isRemote: !!cfg.isRemote,
     color: PIECE_COLORS[idx],
     position: 0,
     visualX: startX,
@@ -458,7 +742,7 @@ function getActivePlayer() {
 }
 
 // ========================================
-// 5. メッセージ・タップ ＆ HUD折りたたみ・ホーム戻る
+// 6. メッセージ・タップ ＆ HUD折りたたみ・ホーム戻る
 // ========================================
 function toggleHud() {
   if (!gameHud || !hudToggleBtn) return;
@@ -470,10 +754,11 @@ if (hudTitleBar) hudTitleBar.addEventListener("click", toggleHud);
 
 function returnToHomeScreen(skipConfirm = false) {
   if (!skipConfirm) {
-    const ok = confirm("タイトル画面（ホーム）に戻りますか？\n※現在の対局の進行状況はリセットされます。");
+    const ok = confirm("タイトル画面（ホーム）に戻りますか？\n※現在の対局やルーム通信は終了します。");
     if (!ok) return;
   }
 
+  cleanupNetwork();
   isMatchActive = false;
   isMoving = false;
   turnStartedByDice = false;
@@ -482,7 +767,6 @@ function returnToHomeScreen(skipConfirm = false) {
   selectedBranchRoute = null;
   closeBranchChoice();
 
-  // 全モーダルを閉じる
   [shopScreen, garageScreen, cardScreen, quizScreen, resultScreen, roomScreen, howtoScreen, zukanScreen].forEach(el => {
     if (el) el.setAttribute("hidden", "true");
   });
@@ -529,11 +813,19 @@ function setMessageWithTap(text, onTapNext) {
   if (messageText) messageText.textContent = text;
   else if (message) message.textContent = text;
 
+  const ap = getActivePlayer();
+  const isLocalActive = ap && !ap.isBot && !ap.isRemote;
+
   if (onTapNext) {
     waitingForTapCallback = onTapNext;
     if (tapHint) {
-      tapHint.removeAttribute("hidden");
-      tapHint.style.display = "";
+      if (isLocalActive) {
+        tapHint.removeAttribute("hidden");
+        tapHint.style.display = "";
+      } else {
+        tapHint.setAttribute("hidden", "true");
+        tapHint.style.display = "none";
+      }
     }
   } else {
     waitingForTapCallback = null;
@@ -542,10 +834,25 @@ function setMessageWithTap(text, onTapNext) {
       tapHint.style.display = "none";
     }
   }
+
+  if (netRole === "host") {
+    broadcastStateToGuests(true);
+  }
 }
 
-function handleTapProgress() {
+function handleTapProgress(fromRemote = false) {
   if (!isMatchActive) return;
+
+  if (netRole === "guest" && !fromRemote) {
+    if (isMyTurnToOperate() && guestConnection && guestConnection.open) {
+      guestConnection.send({ type: "ACTION_TAP_NEXT" });
+    }
+    return;
+  }
+
+  const ap = getActivePlayer();
+  if (!fromRemote && ap && ap.isRemote) return;
+
   if (waitingForTapCallback) {
     const cb = waitingForTapCallback;
     waitingForTapCallback = null;
@@ -557,15 +864,15 @@ function handleTapProgress() {
   }
 }
 
-if (message) message.addEventListener("click", handleTapProgress);
+if (message) message.addEventListener("click", () => handleTapProgress(false));
 window.addEventListener("click", (e) => {
   if (!e.target.closest("button") && !e.target.closest(".modal-window") && !e.target.closest("#gameHud")) {
-    handleTapProgress();
+    handleTapProgress(false);
   }
 });
 
 // ========================================
-// 6. マス＆ルート生成（全19市町村配置）
+// 7. マス＆ルート生成（全19市町村配置）
 // ========================================
 function createPath(anchors, count) {
   const points = anchors.map(([x, y]) => ({ x, y }));
@@ -693,7 +1000,7 @@ function generateBoardNodes() {
 }
 
 // ========================================
-// 7. コマの滑らかモーション＆カメラ追従計算
+// 8. コマの滑らかモーション＆カメラ追従計算
 // ========================================
 function updatePieceAnimations() {
   players.forEach(p => {
@@ -737,7 +1044,7 @@ function updatePieceAnimations() {
 }
 
 // ========================================
-// 8. HUD＆描画
+// 9. HUD＆描画
 // ========================================
 function updateHUD() {
   const ap = getActivePlayer();
@@ -749,17 +1056,18 @@ function updateHUD() {
     activePlayerDisplay.style.color = ap.color;
   }
 
-  const veh = VEHICLE_DATA[ap.vehicleIndex] || VEHICLE_DATA[0];
+  const selfPlayer = players[myPlayerIndex] || ap;
+  const veh = VEHICLE_DATA[selfPlayer.vehicleIndex] || VEHICLE_DATA[0];
   if (vehicleDisplay) vehicleDisplay.textContent = `${veh.icon} ${veh.name}`;
-  if (moneyDisplay) moneyDisplay.textContent = `${ap.money}円`;
+  if (moneyDisplay) moneyDisplay.textContent = `${selfPlayer.money}円`;
   if (productDisplay) {
-    productDisplay.textContent = (ap.hasProduct && ap.product) ? `${ap.product.name} (HP:${ap.itemHp}%)` : "なし";
+    productDisplay.textContent = (selfPlayer.hasProduct && selfPlayer.product) ? `${selfPlayer.product.name} (HP:${selfPlayer.itemHp}%)` : "なし";
   }
 
   if (itemStatusDisplay) {
-    if (!ap.hasProduct || !ap.product) itemStatusDisplay.textContent = "なし";
-    else if (ap.product.limitTurns) {
-      const rem = Math.max(0, ap.product.limitTurns - ap.turnsHeld);
+    if (!selfPlayer.hasProduct || !selfPlayer.product) itemStatusDisplay.textContent = "なし";
+    else if (selfPlayer.product.limitTurns) {
+      const rem = Math.max(0, selfPlayer.product.limitTurns - selfPlayer.turnsHeld);
       itemStatusDisplay.textContent = rem > 0 ? `残り${rem}ターン` : "期限切れ！";
     } else {
       itemStatusDisplay.textContent = "良好";
@@ -768,7 +1076,7 @@ function updateHUD() {
 
   players.forEach((p, i) => {
     if (playerLabels[i]) {
-      const prefix = p.isBot ? "🤖" : "👤";
+      const prefix = p.isBot ? "🤖" : (i === myPlayerIndex ? "⭐" : "🌐");
       const turnMark = (i === turnPlayerIndex) ? "▶ " : "";
       playerLabels[i].textContent = `${turnMark}${prefix} ${p.name}`;
     }
@@ -779,8 +1087,8 @@ function updateHUD() {
     }
   });
 
-  if (cardBtn && !ap.isBot) {
-    cardBtn.textContent = `🎴 カード(${ap.cards.length})`;
+  if (cardBtn && selfPlayer) {
+    cardBtn.textContent = `🎴 カード(${selfPlayer.cards ? selfPlayer.cards.length : 0})`;
   }
 }
 
@@ -831,7 +1139,6 @@ function draw() {
 
   const pulse = (Math.sin(Date.now() / 180) + 1) / 2;
 
-  // --- 1. 道路の描画 ---
   if (boardNodes.length > 1) {
     const roadWidth = 22;
 
@@ -879,12 +1186,11 @@ function draw() {
     ctx.setLineDash([]);
   }
 
-  // --- 2. マス＆市町村ラベルの描画 ---
   const nodeRadius = 17;
-  const ap = getActivePlayer();
+  const selfP = players[myPlayerIndex] || getActivePlayer();
 
   for (const node of boardNodes) {
-    if (ap && ap.hasProduct && ap.mission && !ap.mission.completed && node.id === ap.mission.destinationNodeId) {
+    if (selfP && selfP.hasProduct && selfP.mission && !selfP.mission.completed && node.id === selfP.mission.destinationNodeId) {
       ctx.beginPath();
       ctx.arc(node.x, node.y, nodeRadius + 10 + pulse * 7, 0, Math.PI * 2);
       ctx.fillStyle = `rgba(255, 50, 50, ${0.45 + pulse * 0.4})`;
@@ -946,7 +1252,6 @@ function draw() {
     }
   }
 
-  // --- 3. 全4プレイヤーの駒の描画 ---
   const drawOrder = [0, 1, 2, 3].sort((a, b) => (a === turnPlayerIndex ? 1 : b === turnPlayerIndex ? -1 : 0));
 
   drawOrder.forEach(idx => {
@@ -1008,6 +1313,9 @@ function draw() {
     });
   }
 
+  if (netRole === "host") {
+    broadcastStateToGuests(false);
+  }
   updateHUD();
 }
 
@@ -1017,7 +1325,7 @@ function gameLoop() {
 }
 
 // ========================================
-// 9. ミッション作成（プレイヤー個別管理）
+// 10. ミッション作成（プレイヤー個別管理）
 // ========================================
 function createMissionForPlayer(p, customPrefix = null) {
   let candidates = boardNodes.filter(node => {
@@ -1065,12 +1373,31 @@ function showMissionMessage(p, customPrefix = null) {
 }
 
 // ========================================
-// 10. 人間プレイヤーのサイコロ・移動処理
+// 11. サイコロ・移動処理（ローカル＆通信対応）
 // ========================================
 function rollDice() {
   if (!isMatchActive) return;
   const p = getActivePlayer();
   if (!p || p.isBot || isMoving || turnStartedByDice || boardNodes.length === 0) return;
+
+  if (!isMyTurnToOperate()) return;
+
+  if (netRole === "guest") {
+    if (diceBtn) diceBtn.disabled = true;
+    if (cardBtn) cardBtn.disabled = true;
+    if (guestConnection && guestConnection.open) {
+      guestConnection.send({ type: "ACTION_ROLL_DICE", forcedSteps });
+    }
+    forcedSteps = null;
+    return;
+  }
+
+  executeRollDiceCore();
+}
+
+function executeRollDiceCore() {
+  const p = getActivePlayer();
+  if (!p || isMoving || turnStartedByDice) return;
 
   turnStartedByDice = true;
   nodeClosedThisTurn = false;
@@ -1106,7 +1433,15 @@ function movePlayerStep() {
   }
 
   if (boardNodes[p.position].type === "branch" && selectedBranchRoute === null) {
-    showBranchChoice();
+    if (p.isRemote) {
+      broadcastEventToGuests({
+        type: "OPEN_REMOTE_MODAL",
+        targetPlayerIndex: p.id,
+        modal: "branch"
+      });
+    } else {
+      showBranchChoice();
+    }
     return;
   }
 
@@ -1175,7 +1510,7 @@ function finishPlayerTurn() {
     let penalty = Math.round(basePenalty * (1 - playerVeh.redCut));
 
     p.money = Math.max(0, p.money - penalty);
-    let msg = `💥 赤マスを踏んでしまった！ 所持金 -${penalty}円！`;
+    let msg = `💥 ${p.name} が赤マスを踏んでしまった！ 所持金 -${penalty}円！`;
 
     if (p.hasProduct && p.product) {
       if (p.product.ignoreRed) {
@@ -1184,7 +1519,7 @@ function finishPlayerTurn() {
         let dmgMult = p.product.redRate || 1;
         let actualDmg = Math.round(baseDamage * dmgMult);
         p.itemHp = Math.max(0, p.itemHp - actualDmg);
-        msg += ` 📦 『${p.product.name}』の耐久が ${actualDmg}% 減少した！(残りHP:${p.itemHp}%)`;
+        msg += ` 📦 『${p.product.name}』の耐久が ${actualDmg}% 減少！(残りHP:${p.itemHp}%)`;
 
         if (p.itemHp <= 0) {
           msg = `😱 赤マスの衝撃で『${p.product.name}』が完全に壊れてしまった…！`;
@@ -1196,20 +1531,61 @@ function finishPlayerTurn() {
     setMessageWithTap(msg, () => advanceNextTurnPlayer());
   } else if (node && node.type === "blue") {
     if (Math.random() < 0.65) {
-      openQuizModal();
+      const q = TOTTORI_QUIZZES[Math.floor(Math.random() * TOTTORI_QUIZZES.length)];
+      if (p.isRemote) {
+        setMessageWithTap(`❓ ${p.name} が鳥取ご当地クイズに挑戦中！`, null);
+        broadcastEventToGuests({
+          type: "OPEN_REMOTE_MODAL",
+          targetPlayerIndex: p.id,
+          modal: "quiz",
+          quiz: q
+        });
+      } else {
+        openQuizModal(q);
+      }
     } else {
       p.money += 300;
-      setMessageWithTap(`✨ 青マス！ ボーナス 300円 を手に入れた！`, () => advanceNextTurnPlayer());
+      setMessageWithTap(`✨ 青マス！ ${p.name} がボーナス 300円 を手に入れた！`, () => advanceNextTurnPlayer());
     }
   } else if (node && node.type === "card") {
     const newCard = getRandomCard();
     p.cards.push(newCard);
-    setMessageWithTap(`🎴 カードマス！ 『${newCard.name}』を手に入れた！`, () => advanceNextTurnPlayer());
+    setMessageWithTap(`🎴 カードマス！ ${p.name} が『${newCard.name}』を手に入れた！`, () => advanceNextTurnPlayer());
   } else if (node && node.type === "shop" && !nodeClosedThisTurn) {
-    openShopScreen();
+    const pool = [...(shopItemsByArea[node.area] || shopItemsByArea["東部"])];
+    for (let i = pool.length - 1; i > 0; i--) {
+      const j = Math.floor(Math.random() * (i + 1));
+      [pool[i], pool[j]] = [pool[j], pool[i]];
+    }
+    currentShopLineup = pool.slice(0, 3);
+    const titleStr = `🏪 ${node.municipality}のお店マス (${node.area})`;
+
+    if (p.isRemote) {
+      setMessageWithTap(`🏪 ${p.name} が ${node.municipality}のお店で特産品を選んでいます…`, null);
+      broadcastEventToGuests({
+        type: "OPEN_REMOTE_MODAL",
+        targetPlayerIndex: p.id,
+        modal: "shop",
+        title: titleStr,
+        lineup: currentShopLineup
+      });
+    } else {
+      openShopScreen(titleStr);
+    }
     return;
   } else if (node && node.type === "garage" && !nodeClosedThisTurn) {
-    openGarageScreen();
+    const titleStr = `🔧 ${node.municipality}・${node.spotName || "車庫マス"}`;
+    if (p.isRemote) {
+      setMessageWithTap(`🔧 ${p.name} が ${node.spotName || "車庫"} で乗り物を整備しています…`, null);
+      broadcastEventToGuests({
+        type: "OPEN_REMOTE_MODAL",
+        targetPlayerIndex: p.id,
+        modal: "garage",
+        title: titleStr
+      });
+    } else {
+      openGarageScreen(titleStr);
+    }
     return;
   } else {
     advanceNextTurnPlayer();
@@ -1240,8 +1616,10 @@ function checkDelivery() {
     p.earned += earnedReward;
     p.money += earnedReward;
 
-    saveData.totalDeliveries++;
-    persistSaveData();
+    if (!p.isRemote) {
+      saveData.totalDeliveries++;
+      persistSaveData();
+    }
 
     const qualityNote = (p.product.limitTurns && p.turnsHeld > p.product.limitTurns)
       ? "⚠️期限オーバー減額"
@@ -1269,7 +1647,7 @@ function checkDelivery() {
 }
 
 // ========================================
-// 11. ターン進行 ＆ 難易度対応Bot AI
+// 12. ターン進行 ＆ 難易度対応Bot AI
 // ========================================
 function checkNightModeToggle() {
   if (currentTurn >= 12 && !isNightMode) {
@@ -1322,8 +1700,8 @@ function beginActivePlayerTurn() {
   if (!p) return;
 
   if (!p.isBot) {
-    if (diceBtn) diceBtn.disabled = false;
-    if (cardBtn) cardBtn.disabled = false;
+    if (diceBtn) diceBtn.disabled = p.isRemote;
+    if (cardBtn) cardBtn.disabled = p.isRemote;
     showMissionMessage(p);
   } else {
     startBotTurn(p);
@@ -1431,8 +1809,16 @@ function endGame() {
     }))
     .sort((a, b) => b.earned - a.earned);
 
+  if (netRole === "host") {
+    broadcastEventToGuests({ type: "END_GAME", ranking });
+  }
+
+  showResultModalWithRanking(ranking);
+}
+
+function showResultModalWithRanking(ranking) {
   const top = ranking[0];
-  if (winnerMessage) {
+  if (winnerMessage && top) {
     winnerMessage.textContent = !top.isBot
       ? `🎉 ${top.name} の優勝！！ おめでとう！`
       : `😭 ${top.name} の勝ち！ 次回リベンジだ！`;
@@ -1470,6 +1856,20 @@ function startNewMatch(customConfigs = null, roomLabel = "デリバリーバト�
   createDefaultPlayers(customConfigs);
   players.forEach(p => createMissionForPlayer(p));
 
+  if (netRole === "host") {
+    hostConnections.forEach(hc => {
+      if (hc.conn && hc.conn.open) {
+        hc.conn.send({
+          type: "START_MATCH",
+          assignedIndex: hc.playerIndex,
+          roomCode: currentRoomCode,
+          boardNodes,
+          players
+        });
+      }
+    });
+  }
+
   if (resultScreen) resultScreen.setAttribute("hidden", "true");
   if (roomScreen) roomScreen.setAttribute("hidden", "true");
   if (titleScreen) titleScreen.setAttribute("hidden", "true");
@@ -1479,7 +1879,7 @@ function startNewMatch(customConfigs = null, roomLabel = "デリバリーバト�
 }
 
 // ========================================
-// 12. カード・クイズ・お店・車庫・図鑑・ルームモーダル
+// 13. カード・クイズ・お店・車庫・図鑑・ルーム通信モーダル
 // ========================================
 function getRandomCard() {
   const pool = [
@@ -1491,11 +1891,11 @@ function getRandomCard() {
 }
 
 function openCardScreen() {
-  const p = getActivePlayer();
-  if (!p || p.isBot || !cardScreen || !cardList) return;
+  const p = players[myPlayerIndex] || getActivePlayer();
+  if (!p || !isMyTurnToOperate() || !cardScreen || !cardList) return;
   cardList.innerHTML = "";
 
-  if (p.cards.length === 0) {
+  if (!p.cards || p.cards.length === 0) {
     cardList.innerHTML = `<p style="text-align:center; color:#666; width:100%;">持っているカードはありません。</p>`;
   } else {
     p.cards.forEach((card, index) => {
@@ -1521,25 +1921,41 @@ function openCardScreen() {
 }
 
 function useCard(index) {
-  const p = getActivePlayer();
+  const p = players[myPlayerIndex] || getActivePlayer();
   if (!p) return;
   const card = p.cards[index];
   if (!card) return;
 
-  p.cards.splice(index, 1);
-  closeCardScreen();
-
+  let stepsVal = null;
   if (card.id === "fixed") {
     let num = prompt("1〜6の中から進みたいマス数を半角数字で入力してください：", "3");
     let parsed = parseInt(num, 10);
     if (isNaN(parsed) || parsed < 1 || parsed > 6) parsed = 3;
-    forcedSteps = parsed;
-    rollDice();
+    stepsVal = parsed;
   } else if (card.id === "dash") {
     let roll1 = Math.floor(Math.random() * 6) + 1;
     let roll2 = Math.floor(Math.random() * 6) + 1;
-    forcedSteps = roll1 + roll2;
-    setMessageWithTap(`🚀 ダッシュカード発動！ 出目: ${roll1} + ${roll2} = ${forcedSteps}！`, () => rollDice());
+    stepsVal = roll1 + roll2;
+  }
+
+  closeCardScreen();
+
+  if (netRole === "guest") {
+    if (guestConnection && guestConnection.open) {
+      guestConnection.send({ type: "ACTION_USE_CARD", index, forcedSteps: stepsVal });
+    }
+    return;
+  }
+
+  p.cards.splice(index, 1);
+
+  if (card.id === "fixed" || card.id === "dash") {
+    forcedSteps = stepsVal;
+    if (card.id === "dash") {
+      setMessageWithTap(`🚀 ダッシュカード発動！ 合計出目: ${forcedSteps}！`, () => executeRollDiceCore());
+    } else {
+      executeRollDiceCore();
+    }
   } else if (card.id === "repair") {
     if (p.hasProduct) {
       p.itemHp = Math.min(100, p.itemHp + 50);
@@ -1554,8 +1970,8 @@ function closeCardScreen() {
   if (cardScreen) cardScreen.setAttribute("hidden", "true");
 }
 
-function openQuizModal() {
-  const q = TOTTORI_QUIZZES[Math.floor(Math.random() * TOTTORI_QUIZZES.length)];
+function openQuizModal(customQuiz = null) {
+  const q = customQuiz || TOTTORI_QUIZZES[Math.floor(Math.random() * TOTTORI_QUIZZES.length)];
   if (quizQuestionText) quizQuestionText.textContent = q.question;
   if (quizOptionsContainer) {
     quizOptionsContainer.innerHTML = "";
@@ -1563,7 +1979,16 @@ function openQuizModal() {
       const btn = document.createElement("button");
       btn.className = "quiz-btn";
       btn.textContent = opt;
-      btn.onclick = () => answerQuiz(idx + 1, q.answer);
+      btn.onclick = () => {
+        if (quizScreen) quizScreen.setAttribute("hidden", "true");
+        if (netRole === "guest") {
+          if (guestConnection && guestConnection.open) {
+            guestConnection.send({ type: "ACTION_ANSWER_QUIZ", selected: idx + 1, correct: q.answer });
+          }
+        } else {
+          answerQuiz(idx + 1, q.answer);
+        }
+      };
       quizOptionsContainer.appendChild(btn);
     });
   }
@@ -1575,7 +2000,7 @@ function answerQuiz(selected, correct) {
   if (quizScreen) quizScreen.setAttribute("hidden", "true");
   if (selected === correct) {
     if (p) p.money += 300;
-    setMessageWithTap(`🎉 クイズ大正解！ ボーナス 300円 を獲得！`, () => advanceNextTurnPlayer());
+    setMessageWithTap(`🎉 ${p ? p.name : ""} クイズ大正解！ ボーナス 300円 を獲得！`, () => advanceNextTurnPlayer());
   } else {
     setMessageWithTap(`😭 残念！ 正解は 【${correct}番】 でした！`, () => advanceNextTurnPlayer());
   }
@@ -1583,18 +2008,10 @@ function answerQuiz(selected, correct) {
 
 let currentShopLineup = [];
 
-function openShopScreen() {
-  const p = getActivePlayer();
+function openShopScreen(customTitle = null) {
+  const p = players[myPlayerIndex] || getActivePlayer();
   if (!shopScreen || !p) return;
-  const currentNode = boardNodes[p.position];
-  if (shopTitle) shopTitle.textContent = `🏪 ${currentNode.municipality}のお店マス (${currentNode.area})`;
-
-  const pool = [...(shopItemsByArea[currentNode.area] || shopItemsByArea["東部"])];
-  for (let i = pool.length - 1; i > 0; i--) {
-    const j = Math.floor(Math.random() * (i + 1));
-    [pool[i], pool[j]] = [pool[j], pool[i]];
-  }
-  currentShopLineup = pool.slice(0, 3);
+  if (shopTitle && customTitle) shopTitle.textContent = customTitle;
 
   shopScreen.removeAttribute("hidden");
   if (shopMoney) shopMoney.textContent = `${p.money}円`;
@@ -1602,7 +2019,7 @@ function openShopScreen() {
 }
 
 function renderShopProducts() {
-  const p = getActivePlayer();
+  const p = players[myPlayerIndex] || getActivePlayer();
   if (!shopProductsContainer || !p) return;
   shopProductsContainer.innerHTML = "";
 
@@ -1627,15 +2044,29 @@ function renderShopProducts() {
 }
 
 function buyProduct(item) {
-  const p = getActivePlayer();
+  const p = players[myPlayerIndex] || getActivePlayer();
   if (!p || p.money < item.price || p.hasProduct) return;
+
+  unlockProductInZukan(item.id);
+
+  if (netRole === "guest") {
+    p.money -= item.price;
+    p.hasProduct = true;
+    p.product = item;
+    if (shopMoney) shopMoney.textContent = `${p.money}円`;
+    renderShopProducts();
+    if (guestConnection && guestConnection.open) {
+      guestConnection.send({ type: "ACTION_BUY_PRODUCT", item });
+    }
+    return;
+  }
+
   p.money -= item.price;
   p.hasProduct = true;
   p.product = item;
   p.itemHp = 100;
   p.turnsHeld = 0;
 
-  unlockProductInZukan(item.id);
   createMissionForPlayer(p);
   if (shopMoney) shopMoney.textContent = `${p.money}円`;
   renderShopProducts();
@@ -1643,15 +2074,20 @@ function buyProduct(item) {
 
 function closeShopScreen() {
   if (shopScreen) shopScreen.setAttribute("hidden", "true");
+  if (netRole === "guest") {
+    if (guestConnection && guestConnection.open) {
+      guestConnection.send({ type: "ACTION_CLOSE_SHOP" });
+    }
+    return;
+  }
   nodeClosedThisTurn = true;
   advanceNextTurnPlayer();
 }
 
-function openGarageScreen() {
-  const p = getActivePlayer();
+function openGarageScreen(customTitle = null) {
+  const p = players[myPlayerIndex] || getActivePlayer();
   if (!garageScreen || !p) return;
-  const node = boardNodes[p.position];
-  if (garageTitle) garageTitle.textContent = `🔧 ${node.municipality}・${node.spotName || "車庫マス"}`;
+  if (garageTitle && customTitle) garageTitle.textContent = customTitle;
   garageScreen.removeAttribute("hidden");
   if (garageMoney) garageMoney.textContent = `${p.money}円`;
   const curVeh = VEHICLE_DATA[p.vehicleIndex] || VEHICLE_DATA[0];
@@ -1660,7 +2096,7 @@ function openGarageScreen() {
 }
 
 function renderGarageUpgrades() {
-  const p = getActivePlayer();
+  const p = players[myPlayerIndex] || getActivePlayer();
   if (!garageUpgradesContainer || !p) return;
   garageUpgradesContainer.innerHTML = "";
   VEHICLE_DATA.forEach((veh, index) => {
@@ -1685,8 +2121,22 @@ function renderGarageUpgrades() {
 }
 
 function buyVehicleUpgrade(index, veh) {
-  const p = getActivePlayer();
+  const p = players[myPlayerIndex] || getActivePlayer();
   if (!p || p.money < veh.cost || p.vehicleIndex >= index) return;
+
+  if (netRole === "guest") {
+    p.money -= veh.cost;
+    p.vehicleIndex = index;
+    const curVeh = VEHICLE_DATA[p.vehicleIndex] || VEHICLE_DATA[0];
+    if (garageMoney) garageMoney.textContent = `${p.money}円`;
+    if (garageCurrentVehicle) garageCurrentVehicle.textContent = `${curVeh.icon} ${curVeh.name}`;
+    renderGarageUpgrades();
+    if (guestConnection && guestConnection.open) {
+      guestConnection.send({ type: "ACTION_BUY_GARAGE", index });
+    }
+    return;
+  }
+
   p.money -= veh.cost;
   p.vehicleIndex = index;
   const curVeh = VEHICLE_DATA[p.vehicleIndex] || VEHICLE_DATA[0];
@@ -1697,6 +2147,12 @@ function buyVehicleUpgrade(index, veh) {
 
 function closeGarageScreen() {
   if (garageScreen) garageScreen.setAttribute("hidden", "true");
+  if (netRole === "guest") {
+    if (guestConnection && guestConnection.open) {
+      guestConnection.send({ type: "ACTION_CLOSE_GARAGE" });
+    }
+    return;
+  }
   nodeClosedThisTurn = true;
   advanceNextTurnPlayer();
 }
@@ -1728,16 +2184,28 @@ function showBranchChoice() {
 
   branchOverlay.append(title, btn1, btn2);
 
+  const selectRoute = (route) => {
+    closeBranchChoice();
+    if (netRole === "guest") {
+      if (guestConnection && guestConnection.open) {
+        guestConnection.send({ type: "ACTION_BRANCH_CHOICE", route });
+      }
+    } else {
+      selectedBranchRoute = route;
+      movePlayerStep();
+    }
+  };
+
   if (isNightMode) {
     const btn3 = document.createElement("button");
     btn3.textContent = "🌌 天の川ルート（＋10マス超スキップ！）";
     styleBranchBtn(btn3, "#9c27b0");
     branchOverlay.append(btn3);
-    btn3.onclick = () => { selectedBranchRoute = "milkyway"; closeBranchChoice(); movePlayerStep(); };
+    btn3.onclick = () => selectRoute("milkyway");
   }
 
-  btn1.onclick = () => { selectedBranchRoute = "normal"; closeBranchChoice(); movePlayerStep(); };
-  btn2.onclick = () => { selectedBranchRoute = "shortcut"; closeBranchChoice(); movePlayerStep(); };
+  btn1.onclick = () => selectRoute("normal");
+  btn2.onclick = () => selectRoute("shortcut");
 }
 
 function styleBranchBtn(btn, col) {
@@ -1748,7 +2216,7 @@ function closeBranchChoice() {
   if (branchOverlay) { branchOverlay.remove(); branchOverlay = null; }
 }
 
-// 図鑑画面（写真画像＋鳥取県公式ガイドリンク付き）
+// 図鑑画面
 function openZukanScreen() {
   if (!zukanGrid) return;
   zukanGrid.innerHTML = "";
@@ -1787,16 +2255,164 @@ function openZukanScreen() {
   if (zukanScreen) zukanScreen.removeAttribute("hidden");
 }
 
-// ルーム画面操作
-function generateRoomCode() {
-  currentRoomCode = String(Math.floor(1000 + Math.random() * 9000));
-  if (roomCodeDisplay) roomCodeDisplay.textContent = currentRoomCode;
+// ========================================
+// 14. オンラインルーム画面の操作（ホスト作成＆ゲスト参加）
+// ========================================
+function switchRoomTab(mode) {
+  if (mode === "host") {
+    if (tabCreateRoom) tabCreateRoom.classList.add("active");
+    if (tabJoinRoom) tabJoinRoom.classList.remove("active");
+    if (hostPanel) hostPanel.removeAttribute("hidden");
+    if (guestPanel) guestPanel.setAttribute("hidden", "true");
+  } else {
+    if (tabJoinRoom) tabJoinRoom.classList.add("active");
+    if (tabCreateRoom) tabCreateRoom.classList.remove("active");
+    if (guestPanel) guestPanel.removeAttribute("hidden");
+    if (hostPanel) hostPanel.setAttribute("hidden", "true");
+    if (startRoomGameBtn) startRoomGameBtn.setAttribute("hidden", "true");
+  }
 }
 
 function openRoomScreen() {
-  generateRoomCode();
+  cleanupNetwork();
+  switchRoomTab("host");
+  if (hostLobbyArea) hostLobbyArea.setAttribute("hidden", "true");
+  if (startRoomGameBtn) startRoomGameBtn.setAttribute("hidden", "true");
+  if (guestStatusMsg) guestStatusMsg.setAttribute("hidden", "true");
   if (roomBotDiffSelect) roomBotDiffSelect.value = currentBotDifficulty;
   if (roomScreen) roomScreen.removeAttribute("hidden");
+}
+
+function updateHostLobbyUI() {
+  if (!hostMemberList) return;
+  hostMemberList.innerHTML = "";
+  const botFallbackNames = ["トリピー号", "ラビィ号", "ラクダ号"];
+
+  for (let i = 0; i < 4; i++) {
+    const member = lobbyParticipants[i];
+    const row = document.createElement("div");
+    row.className = "room-member-item";
+    if (member) {
+      row.innerHTML = `
+        <span>${i === 0 ? "👑 1P（あなた）" : `🌐 ${i + 1}P（通信参加）`}：<strong>${member.name}</strong></span>
+        <span style="color:#2e7d32; font-size:12px;">● 接続OK</span>
+      `;
+    } else {
+      const botName = botFallbackNames[i - 1] || `Bot${i}`;
+      row.innerHTML = `
+        <span style="color:#777;">🤖 ${i + 1}P（空き枠）：${botName}</span>
+        <span style="color:#999; font-size:12px;">自動参加</span>
+      `;
+    }
+    hostMemberList.appendChild(row);
+  }
+
+  const names = lobbyParticipants.map(m => m.name);
+  hostConnections.forEach(hc => {
+    if (hc.conn && hc.conn.open) {
+      hc.conn.send({ type: "LOBBY_UPDATE", roomCode: currentRoomCode, names });
+    }
+  });
+}
+
+function createHostRoom() {
+  if (typeof Peer === "undefined") {
+    alert("通信ライブラリ（PeerJS）の読み込みに失敗しました。インターネット接続を確認してください。");
+    return;
+  }
+  cleanupNetwork();
+  netRole = "host";
+  myPlayerIndex = 0;
+
+  const myName = (hostNameInput ? hostNameInput.value.trim() : "") || "ホスト";
+  currentRoomCode = String(Math.floor(1000 + Math.random() * 9000));
+  lobbyParticipants = [{ name: myName, isRemote: false, peerId: "host" }];
+
+  if (roomCodeDisplay) roomCodeDisplay.textContent = "準備中...";
+  if (hostLobbyArea) hostLobbyArea.removeAttribute("hidden");
+  if (hostStatusMsg) hostStatusMsg.textContent = "📡 通信サーバーに接続しています…";
+  updateHostLobbyUI();
+
+  const peerId = PEER_PREFIX + currentRoomCode;
+  peerInstance = new Peer(peerId);
+
+  peerInstance.on("open", () => {
+    if (roomCodeDisplay) roomCodeDisplay.textContent = currentRoomCode;
+    if (hostStatusMsg) hostStatusMsg.textContent = `✅ 待機中！他の端末から番号「${currentRoomCode}」を入力すると参加できます！`;
+    if (startRoomGameBtn) startRoomGameBtn.removeAttribute("hidden");
+  });
+
+  peerInstance.on("connection", (conn) => {
+    conn.on("data", (data) => handleHostIncomingAction(conn, data));
+    conn.on("close", () => {
+      const idx = hostConnections.findIndex(c => c.conn === conn);
+      if (idx !== -1) {
+        const removed = hostConnections[idx];
+        hostConnections.splice(idx, 1);
+        lobbyParticipants = lobbyParticipants.filter(p => p.peerId !== removed.peerId);
+        if (!isMatchActive) updateHostLobbyUI();
+      }
+    });
+  });
+
+  peerInstance.on("error", (err) => {
+    if (hostStatusMsg) hostStatusMsg.textContent = `⚠️ 接続エラー（${err.type}）。もう一度「部屋を作成する」を押してください。`;
+  });
+}
+
+function joinGuestRoom() {
+  if (typeof Peer === "undefined") {
+    alert("通信ライブラリ（PeerJS）の読み込みに失敗しました。");
+    return;
+  }
+  const code = joinRoomCodeInput ? joinRoomCodeInput.value.trim() : "";
+  if (!/^\d{4}$/.test(code)) {
+    alert("4桁の半角数字でルーム番号を入力してください。");
+    return;
+  }
+  const myName = (guestNameInput ? guestNameInput.value.trim() : "") || "ゲスト";
+
+  cleanupNetwork();
+  netRole = "guest";
+  currentRoomCode = code;
+
+  if (guestStatusMsg) {
+    guestStatusMsg.removeAttribute("hidden");
+    guestStatusMsg.textContent = `📡 ルーム #${code} を探しています…`;
+  }
+
+  peerInstance = new Peer();
+  peerInstance.on("open", () => {
+    const conn = peerInstance.connect(PEER_PREFIX + code, { reliable: true });
+    guestConnection = conn;
+
+    conn.on("open", () => {
+      conn.send({ type: "JOIN_REQUEST", name: myName });
+    });
+
+    conn.on("data", (data) => {
+      if (data.type === "JOIN_REJECTED") {
+        if (guestStatusMsg) guestStatusMsg.textContent = `❌ 参加できませんでした：${data.reason}`;
+      } else {
+        handleGuestIncomingData(data);
+      }
+    });
+
+    conn.on("close", () => {
+      if (isMatchActive) {
+        alert("ホストとの通信が切断されました。ホーム画面に戻ります。");
+        returnToHomeScreen(true);
+      } else if (guestStatusMsg) {
+        guestStatusMsg.textContent = "⚠️ ホストとの接続が切れました。";
+      }
+    });
+  });
+
+  peerInstance.on("error", () => {
+    if (guestStatusMsg) {
+      guestStatusMsg.textContent = `❌ ルーム #${code} が見つかりませんでした。番号が合っているか確認してください。`;
+    }
+  });
 }
 
 function setBotDifficulty(diff) {
@@ -1809,7 +2425,7 @@ function setBotDifficulty(diff) {
 }
 
 // ========================================
-// 13. イベントリスナー＆起動処理
+// 15. イベントリスナー＆起動処理
 // ========================================
 if (tapHint) tapHint.style.display = "none";
 createZoomToggleButton();
@@ -1826,6 +2442,9 @@ let lastRoomLabel = "デリバリーバトル";
 
 if (startGameBtn) {
   startGameBtn.onclick = () => {
+    cleanupNetwork();
+    netRole = "local";
+    myPlayerIndex = 0;
     lastMatchConfigs = null;
     lastRoomLabel = "ひとりモード";
     startNewMatch(null, lastRoomLabel);
@@ -1833,23 +2452,28 @@ if (startGameBtn) {
 }
 
 if (roomMenuBtn) roomMenuBtn.onclick = openRoomScreen;
-if (roomCloseBtn) roomCloseBtn.onclick = () => roomScreen && roomScreen.setAttribute("hidden", "true");
-if (roomReturnBtn) roomReturnBtn.onclick = () => roomScreen && roomScreen.setAttribute("hidden", "true");
-if (regenRoomCodeBtn) regenRoomCodeBtn.onclick = generateRoomCode;
+if (roomCloseBtn) roomCloseBtn.onclick = () => { cleanupNetwork(); roomScreen && roomScreen.setAttribute("hidden", "true"); };
+if (roomReturnBtn) roomReturnBtn.onclick = () => { cleanupNetwork(); roomScreen && roomScreen.setAttribute("hidden", "true"); };
+if (tabCreateRoom) tabCreateRoom.onclick = () => switchRoomTab("host");
+if (tabJoinRoom) tabJoinRoom.onclick = () => switchRoomTab("guest");
+if (openHostRoomBtn) openHostRoomBtn.onclick = createHostRoom;
+if (joinRoomBtn) joinRoomBtn.onclick = joinGuestRoom;
 
 if (startRoomGameBtn) {
   startRoomGameBtn.onclick = () => {
+    if (netRole !== "host") return;
     if (roomBotDiffSelect) {
       setBotDifficulty(roomBotDiffSelect.value);
     }
+    const botFallbackNames = ["トリピー号", "ラビィ号", "ラクダ号"];
     const configs = [];
     for (let i = 0; i < 4; i++) {
-      const nameInput = document.getElementById(`roomName${i}`);
-      const typeSelect = document.getElementById(`roomType${i}`);
-      configs.push({
-        name: nameInput ? nameInput.value.trim() || `プレイヤー${i + 1}` : `プレイヤー${i + 1}`,
-        isBot: typeSelect ? (typeSelect.value === "bot") : (i > 0)
-      });
+      const m = lobbyParticipants[i];
+      if (m) {
+        configs.push({ name: m.name, isBot: false, isRemote: m.isRemote });
+      } else {
+        configs.push({ name: botFallbackNames[i - 1] || `Bot${i}`, isBot: true, isRemote: false });
+      }
     }
     lastMatchConfigs = configs;
     lastRoomLabel = `ルーム #${currentRoomCode}`;
@@ -1876,6 +2500,10 @@ if (cardReturnBtn) cardReturnBtn.onclick = closeCardScreen;
 
 if (replayBtn) {
   replayBtn.onclick = () => {
+    if (netRole === "guest") {
+      alert("ホストが次のゲームを開始するのを待っています。");
+      return;
+    }
     startNewMatch(lastMatchConfigs, lastRoomLabel);
   };
 }
