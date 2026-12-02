@@ -4,6 +4,8 @@
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>トットリ・ゴー！デリバリー</title>
+  <!-- 通信対戦用ライブラリ（PeerJS） -->
+  <script src="https://unpkg.com/peerjs@1.5.4/dist/peerjs.min.js"></script>
 
   <style>
     * { box-sizing: border-box; }
@@ -272,7 +274,7 @@
       font-size: 14px; font-weight: 900; cursor: pointer;
     }
 
-    /* 図鑑カード（画像・リンク付き） */
+    /* 図鑑カード */
     .zukan-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 12px; margin-top: 12px; }
     .zukan-card {
       background: #fff; border: 3px solid #e3b65b; border-radius: 16px; padding: 12px;
@@ -284,33 +286,53 @@
       background: #fff8e7; border: 2px solid #f3d08a; display: flex; align-items: center; justify-content: center;
       margin-bottom: 8px; position: relative;
     }
-    .zukan-img-box img {
-      width: 100%; height: 100%; object-fit: cover;
-    }
+    .zukan-img-box img { width: 100%; height: 100%; object-fit: cover; }
     .zukan-emoji-fallback { font-size: 48px; }
     .zukan-link-btn {
       display: inline-block; margin-top: 8px; padding: 6px 12px; border-radius: 20px;
       background: #2788ff; color: #fff; font-size: 11px; font-weight: bold; text-decoration: none;
       box-shadow: 0 2px 0 #155ab5;
     }
-    .zukan-link-btn:hover { background: #1a6ed8; }
 
-    /* ルーム設定画面 */
-    .room-box { background: #fff; border: 2px solid #e3b65b; border-radius: 14px; padding: 14px; margin-top: 12px; text-align: left; }
+    /* ルーム通信対戦画面 */
+    .room-tabs {
+      display: grid; grid-template-columns: 1fr 1fr; gap: 8px; margin-top: 12px;
+    }
+    .room-tab-btn {
+      padding: 10px; border: 3px solid #e3b65b; border-radius: 14px;
+      background: #fff8e1; color: #6d4c41; font-size: 15px; font-weight: 900; cursor: pointer;
+    }
+    .room-tab-btn.active {
+      background: #ff9800; border-color: #e65100; color: #fff; box-shadow: 0 3px 0 #bf360c;
+    }
+    .room-box { background: #fff; border: 2px solid #e3b65b; border-radius: 14px; padding: 14px; margin-top: 10px; text-align: left; }
     .room-code-banner {
       background: #fff8dc; border: 2px dashed #ff9800; border-radius: 12px; padding: 10px;
       text-align: center; margin-bottom: 12px; font-weight: bold; color: #58351b;
     }
-    .room-code-num { font-size: 26px; font-weight: 900; color: #e65100; letter-spacing: 3px; }
-    .room-player-row {
-      display: flex; align-items: center; gap: 8px; margin-bottom: 8px; padding: 6px 10px;
-      background: #f9fbfd; border-radius: 10px; border: 1px solid #d0dce5;
+    .room-code-num { font-size: 32px; font-weight: 900; color: #e65100; letter-spacing: 5px; }
+    .room-input-group {
+      display: flex; flex-direction: column; gap: 10px; margin: 10px 0;
     }
-    .room-player-row input[type="text"] {
-      flex: 1; padding: 6px 10px; border: 2px solid #ccc; border-radius: 8px; font-size: 14px; font-weight: bold;
+    .room-input-group label { font-size: 13px; font-weight: 900; color: #58351b; }
+    .room-input-group input {
+      padding: 10px 14px; border: 2.5px solid #ffb300; border-radius: 12px;
+      font-size: 16px; font-weight: bold; color: #333;
     }
-    .room-player-row select {
-      padding: 6px 8px; border: 2px solid #ccc; border-radius: 8px; font-size: 13px; font-weight: bold;
+    .room-code-input {
+      font-size: 26px !important; text-align: center; letter-spacing: 6px;
+    }
+    .room-member-list {
+      display: flex; flex-direction: column; gap: 6px; margin-top: 8px;
+    }
+    .room-member-item {
+      display: flex; align-items: center; justify-content: space-between;
+      padding: 8px 12px; background: #f4f9fc; border: 1.5px solid #cfd8dc; border-radius: 10px;
+      font-weight: bold; font-size: 14px;
+    }
+    .room-status-msg {
+      margin-top: 10px; padding: 8px 12px; border-radius: 10px;
+      background: #e3f2fd; color: #0d47a1; font-size: 13px; font-weight: bold; text-align: center;
     }
 
     .quiz-window { text-align: center; color: #422006; }
@@ -338,7 +360,6 @@
 <body>
   <!-- タイトル画面 -->
   <div id="titleScreen">
-    <!-- 左上：累計実績＆称号バッジ -->
     <div class="rank-badge-box">
       <div>🏅 現在の称号：<span id="playerRankTitle" class="rank-badge-title">見習い配達員</span></div>
       <div style="margin-top:2px;">📦 図鑑コンプ：<span id="zukanProgressText">0 / 16</span> ｜ 累計配達：<span id="totalDeliverText">0回</span></div>
@@ -413,69 +434,72 @@
     <button id="diceBtn" class="game-button">🎲 サイコロ</button>
   </div>
 
-  <!-- ルーム作成・2〜4人対戦モーダル -->
+  <!-- オンライン通信対戦モーダル -->
   <div id="roomScreen" class="modal-screen" hidden>
     <div class="modal-window">
       <header class="modal-header">
-        <div class="modal-icon">🏠</div>
+        <div class="modal-icon">🌐</div>
         <div>
-          <h1>ルームで遊ぶ（2〜4人対戦）</h1>
-          <p>友達や先生と1台の端末で順番に交代しながら対戦できるよ！</p>
+          <h1>ルームで通信対戦（最大4人）</h1>
+          <p>別の端末から4桁のルーム番号を入力して一緒に遊べるよ！</p>
         </div>
         <button id="roomCloseBtn" class="modal-close">×</button>
       </header>
-      <div class="room-box">
-        <div class="room-code-banner">
-          <div>合言葉（ルームID）</div>
-          <div id="roomCodeDisplay" class="room-code-num">1234</div>
-          <button id="regenRoomCodeBtn" style="margin-top:4px; padding:3px 10px; border-radius:12px; border:1px solid #d6a455; background:#fff; cursor:pointer; font-size:11px; font-weight:bold;">🔄 番号を変える</button>
+
+      <!-- タブ切り替え -->
+      <div class="room-tabs">
+        <button type="button" id="tabCreateRoom" class="room-tab-btn active">🏠 部屋を作る（ホスト）</button>
+        <button type="button" id="tabJoinRoom" class="room-tab-btn">🔑 番号を入れて入る（ゲスト）</button>
+      </div>
+
+      <!-- ホスト画面（部屋を作る） -->
+      <div id="hostPanel" class="room-box">
+        <div class="room-input-group" style="flex-direction:row; align-items:center; flex-wrap:wrap;">
+          <label for="hostNameInput">あなたの名前：</label>
+          <input type="text" id="hostNameInput" value="ホスト" maxlength="8" style="flex:1; min-width:120px;">
+          <button type="button" id="openHostRoomBtn" class="game-button" style="min-height:40px; padding:6px 16px; font-size:14px;">📡 部屋を作成する</button>
         </div>
 
-        <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:10px; flex-wrap:wrap; gap:6px;">
-          <span style="font-weight:bold; color:#58351b;">👥 参加メンバー設定（人間 / Bot）</span>
-          <div style="display:flex; align-items:center; gap:6px; font-size:12px; font-weight:bold; color:#58351b;">
-            <span>🤖 Bot難易度：</span>
-            <select id="roomBotDiffSelect" style="padding:4px 8px; border-radius:8px; border:2px solid #ffb300; font-weight:bold;">
-              <option value="easy">🌱 やさしい</option>
-              <option value="normal" selected>🔥 ふつう</option>
-              <option value="hard">👑 むずかしい</option>
-            </select>
+        <div id="hostLobbyArea" hidden>
+          <div class="room-code-banner">
+            <div>友達にこの「ルーム番号」を教えてね！</div>
+            <div id="roomCodeDisplay" class="room-code-num">----</div>
           </div>
-        </div>
 
-        <div class="room-player-row">
-          <span style="font-weight:900; color:#00a86b;">1P</span>
-          <input type="text" id="roomName0" value="プレイヤー1" maxlength="8">
-          <select id="roomType0"><option value="human" selected>👤 人間</option></select>
-        </div>
-        <div class="room-player-row">
-          <span style="font-weight:900; color:#e91e63;">2P</span>
-          <input type="text" id="roomName1" value="プレイヤー2" maxlength="8">
-          <select id="roomType1">
-            <option value="human" selected>👤 人間</option>
-            <option value="bot">🤖 Bot</option>
-          </select>
-        </div>
-        <div class="room-player-row">
-          <span style="font-weight:900; color:#d4a000;">3P</span>
-          <input type="text" id="roomName2" value="ラビィ号" maxlength="8">
-          <select id="roomType2">
-            <option value="human">👤 人間</option>
-            <option value="bot" selected>🤖 Bot</option>
-          </select>
-        </div>
-        <div class="room-player-row">
-          <span style="font-weight:900; color:#8e24aa;">4P</span>
-          <input type="text" id="roomName3" value="ラクダ号" maxlength="8">
-          <select id="roomType3">
-            <option value="human">👤 人間</option>
-            <option value="bot" selected>🤖 Bot</option>
-          </select>
+          <div style="display:flex; align-items:center; justify-content:space-between; margin-bottom:6px; flex-wrap:wrap; gap:6px;">
+            <span style="font-weight:bold; color:#58351b;">👥 参加者リスト（空き枠は自動でBotが参加）</span>
+            <div style="font-size:12px; font-weight:bold; color:#58351b;">
+              🤖 Bot強さ：
+              <select id="roomBotDiffSelect" style="padding:3px 6px; border-radius:8px; border:2px solid #ffb300; font-weight:bold;">
+                <option value="easy">🌱 やさしい</option>
+                <option value="normal" selected>🔥 ふつう</option>
+                <option value="hard">👑 むずかしい</option>
+              </select>
+            </div>
+          </div>
+
+          <div id="hostMemberList" class="room-member-list"></div>
+          <div id="hostStatusMsg" class="room-status-msg">他のプレイヤーの参加を待っています…（1人＋Botでもすぐ開始できます）</div>
         </div>
       </div>
+
+      <!-- ゲスト画面（番号を入力して入る） -->
+      <div id="guestPanel" class="room-box" hidden>
+        <div class="room-input-group">
+          <label for="guestNameInput">👤 あなたの名前（8文字まで）</label>
+          <input type="text" id="guestNameInput" value="ゲスト" maxlength="8" placeholder="名前を入力">
+
+          <label for="joinRoomCodeInput">🔑 4桁のルーム番号を入力</label>
+          <input type="tel" id="joinRoomCodeInput" class="room-code-input" maxlength="4" placeholder="1234">
+
+          <button type="button" id="joinRoomBtn" class="game-button" style="width:100%; margin-top:4px;">🚪 このルームに参加する</button>
+        </div>
+        <div id="guestStatusMsg" class="room-status-msg" hidden>ホストに接続しています…</div>
+      </div>
+
       <footer class="modal-footer">
-        <button id="roomReturnBtn" class="modal-return" style="background:#888; border-color:#555; box-shadow:0 4px 0 #444;">戻る</button>
-        <button id="startRoomGameBtn" class="game-button">🚀 このルームで出発！</button>
+        <button id="roomReturnBtn" class="modal-return" style="background:#888; border-color:#555; box-shadow:0 4px 0 #444;">閉じる</button>
+        <button id="startRoomGameBtn" class="game-button" hidden>🚀 全員そろったら出発！</button>
       </footer>
     </div>
   </div>
@@ -498,13 +522,13 @@
           「お店マス」で全16種類の特産品を仕入れて、指定された目的地に届けると売上金をGET！ハイリスクな特産品ほど報酬が高くなります。
         </div>
         <div class="howto-section">
-          <h3>🔧 2. 車庫マス（乗り物進化）</h3>
-          「鳥取駅」「倉吉駅」「米子駅」「境港」などの車庫マスで、所持金を使って乗り物をアップグレード！<br>
-          🚲 <strong>自転車</strong> ➔ 🛵 <strong>バイク</strong>（赤マス減算） ➔ 🛻 <strong>軽トラ</strong>（赤マス半減＆出目+1！）
+          <h3>🌐 2. ルーム通信対戦</h3>
+          「ルームで遊ぶ」から1人が部屋を作り、表示された4桁のルーム番号を友達が入力すると、別々のパソコン・スマホから一緒に通信対戦ができます！
         </div>
         <div class="howto-section">
-          <h3>📙 3. 特産品図鑑＆称号システム</h3>
-          仕入れた特産品は自動で「特産品図鑑」に記録され、実物写真や鳥取県公式の詳しい紹介リンクが見られるようになります！何度も遊んで全16種コンプリート＆最高称号を目指そう！
+          <h3>🔧 3. 車庫マス（乗り物進化）</h3>
+          「鳥取駅」「倉吉駅」「米子駅」「境港」などの車庫マスで、所持金を使って乗り物をアップグレード！<br>
+          🚲 <strong>自転車</strong> ➔ 🛵 <strong>バイク</strong>（赤マス減算） ➔ 🛻 <strong>軽トラ</strong>（赤マス半減＆出目+1！）
         </div>
         <div class="howto-section">
           <h3>🌌 4. 12ターン目：星取県（夜）モード</h3>
