@@ -407,10 +407,22 @@ let hostConnections = []; // ホスト側: [{ conn, peerId, name, playerIndex }]
 let guestConnection = null; // ゲスト側: DataConnection
 let lobbyParticipants = []; // [{ name, isRemote, peerId }]
 let lastBroadcastTime = 0;
-let lastMessageTextCache = "";
-let lastTapHintVisible = false;
+let connectTimeoutTimer = null;
+
+function setStatusBox(el, text, isError = false) {
+  if (!el) return;
+  el.removeAttribute("hidden");
+  el.style.display = "block";
+  el.textContent = text;
+  if (isError) el.classList.add("error");
+  else el.classList.remove("error");
+}
 
 function cleanupNetwork() {
+  if (connectTimeoutTimer) {
+    clearTimeout(connectTimeoutTimer);
+    connectTimeoutTimer = null;
+  }
   hostConnections.forEach(c => {
     try { c.conn.close(); } catch (e) {}
   });
@@ -493,10 +505,11 @@ function handleGuestIncomingData(data) {
   if (!data || typeof data !== "object") return;
 
   if (data.type === "LOBBY_UPDATE") {
-    if (guestStatusMsg) {
-      guestStatusMsg.removeAttribute("hidden");
-      guestStatusMsg.textContent = `✅ ルーム #${data.roomCode} に参加中！現在の参加者: ${data.names.join(" / ")}（ホストの開始待ち…）`;
-    }
+    setStatusBox(
+      guestStatusMsg,
+      `✅ ルーム #${data.roomCode} に参加中！\n現在の参加者: ${data.names.join(" / ")}\n（ホストが「出発！」を押すのを待っています…）`,
+      false
+    );
   } else if (data.type === "START_MATCH") {
     myPlayerIndex = data.assignedIndex;
     isMatchActive = true;
@@ -2262,25 +2275,52 @@ function switchRoomTab(mode) {
   if (mode === "host") {
     if (tabCreateRoom) tabCreateRoom.classList.add("active");
     if (tabJoinRoom) tabJoinRoom.classList.remove("active");
-    if (hostPanel) hostPanel.removeAttribute("hidden");
-    if (guestPanel) guestPanel.setAttribute("hidden", "true");
+    if (hostPanel) {
+      hostPanel.removeAttribute("hidden");
+      hostPanel.style.display = "block";
+    }
+    if (guestPanel) {
+      guestPanel.setAttribute("hidden", "true");
+      guestPanel.style.display = "none";
+    }
   } else {
     if (tabJoinRoom) tabJoinRoom.classList.add("active");
     if (tabCreateRoom) tabCreateRoom.classList.remove("active");
-    if (guestPanel) guestPanel.removeAttribute("hidden");
-    if (hostPanel) hostPanel.setAttribute("hidden", "true");
-    if (startRoomGameBtn) startRoomGameBtn.setAttribute("hidden", "true");
+    if (guestPanel) {
+      guestPanel.removeAttribute("hidden");
+      guestPanel.style.display = "block";
+    }
+    if (hostPanel) {
+      hostPanel.setAttribute("hidden", "true");
+      hostPanel.style.display = "none";
+    }
+    if (startRoomGameBtn) {
+      startRoomGameBtn.setAttribute("hidden", "true");
+      startRoomGameBtn.style.display = "none";
+    }
   }
 }
 
 function openRoomScreen() {
   cleanupNetwork();
   switchRoomTab("host");
-  if (hostLobbyArea) hostLobbyArea.setAttribute("hidden", "true");
-  if (startRoomGameBtn) startRoomGameBtn.setAttribute("hidden", "true");
-  if (guestStatusMsg) guestStatusMsg.setAttribute("hidden", "true");
+  if (hostLobbyArea) {
+    hostLobbyArea.setAttribute("hidden", "true");
+    hostLobbyArea.style.display = "none";
+  }
+  if (startRoomGameBtn) {
+    startRoomGameBtn.setAttribute("hidden", "true");
+    startRoomGameBtn.style.display = "none";
+  }
+  if (guestStatusMsg) {
+    guestStatusMsg.setAttribute("hidden", "true");
+    guestStatusMsg.style.display = "none";
+  }
   if (roomBotDiffSelect) roomBotDiffSelect.value = currentBotDifficulty;
-  if (roomScreen) roomScreen.removeAttribute("hidden");
+  if (roomScreen) {
+    roomScreen.removeAttribute("hidden");
+    roomScreen.style.display = "flex";
+  }
 }
 
 function updateHostLobbyUI() {
@@ -2316,30 +2356,67 @@ function updateHostLobbyUI() {
 }
 
 function createHostRoom() {
-  if (typeof Peer === "undefined") {
-    alert("通信ライブラリ（PeerJS）の読み込みに失敗しました。インターネット接続を確認してください。");
-    return;
-  }
   cleanupNetwork();
   netRole = "host";
   myPlayerIndex = 0;
+
+  if (hostLobbyArea) {
+    hostLobbyArea.removeAttribute("hidden");
+    hostLobbyArea.style.display = "block";
+  }
+  if (roomCodeDisplay) roomCodeDisplay.textContent = "接続中...";
+
+  if (typeof Peer === "undefined") {
+    if (roomCodeDisplay) roomCodeDisplay.textContent = "通信制限";
+    setStatusBox(
+      hostStatusMsg,
+      "⚠️ 通信ライブラリが読み込めませんでした。\n学校のWi-Fiの制限で外部通信がブロックされている可能性があります。スマホのテザリングや自宅Wi-Fiで試してみてください！",
+      true
+    );
+    return;
+  }
 
   const myName = (hostNameInput ? hostNameInput.value.trim() : "") || "ホスト";
   currentRoomCode = String(Math.floor(1000 + Math.random() * 9000));
   lobbyParticipants = [{ name: myName, isRemote: false, peerId: "host" }];
 
-  if (roomCodeDisplay) roomCodeDisplay.textContent = "準備中...";
-  if (hostLobbyArea) hostLobbyArea.removeAttribute("hidden");
-  if (hostStatusMsg) hostStatusMsg.textContent = "📡 通信サーバーに接続しています…";
+  setStatusBox(hostStatusMsg, "📡 通信サーバーに接続しています…（数秒お待ちください）", false);
   updateHostLobbyUI();
 
   const peerId = PEER_PREFIX + currentRoomCode;
-  peerInstance = new Peer(peerId);
+  try {
+    peerInstance = new Peer(peerId);
+  } catch (e) {
+    if (roomCodeDisplay) roomCodeDisplay.textContent = "エラー";
+    setStatusBox(hostStatusMsg, "⚠️ 通信の初期化に失敗しました。ページを再読み込みしてください。", true);
+    return;
+  }
+
+  let isOpened = false;
+  connectTimeoutTimer = setTimeout(() => {
+    if (!isOpened) {
+      if (roomCodeDisplay) roomCodeDisplay.textContent = "接続不可";
+      setStatusBox(
+        hostStatusMsg,
+        "⚠️ 通信サーバーへの接続がタイムアウトしました。\n学校のネットワーク設定で通信が制限されている可能性があります。別のWi-Fi（自宅やスマホのテザリング）なら通信対戦が可能です！",
+        true
+      );
+    }
+  }, 8000);
 
   peerInstance.on("open", () => {
+    isOpened = true;
+    if (connectTimeoutTimer) clearTimeout(connectTimeoutTimer);
     if (roomCodeDisplay) roomCodeDisplay.textContent = currentRoomCode;
-    if (hostStatusMsg) hostStatusMsg.textContent = `✅ 待機中！他の端末から番号「${currentRoomCode}」を入力すると参加できます！`;
-    if (startRoomGameBtn) startRoomGameBtn.removeAttribute("hidden");
+    setStatusBox(
+      hostStatusMsg,
+      `✅ ルーム作成完了！他の端末から番号「${currentRoomCode}」を入力すると参加できます！\n（1人＋Botのままでも下のボタンですぐ出発できます）`,
+      false
+    );
+    if (startRoomGameBtn) {
+      startRoomGameBtn.removeAttribute("hidden");
+      startRoomGameBtn.style.display = "inline-flex";
+    }
   });
 
   peerInstance.on("connection", (conn) => {
@@ -2356,43 +2433,71 @@ function createHostRoom() {
   });
 
   peerInstance.on("error", (err) => {
-    if (hostStatusMsg) hostStatusMsg.textContent = `⚠️ 接続エラー（${err.type}）。もう一度「部屋を作成する」を押してください。`;
+    if (connectTimeoutTimer) clearTimeout(connectTimeoutTimer);
+    if (roomCodeDisplay) roomCodeDisplay.textContent = "エラー";
+    setStatusBox(
+      hostStatusMsg,
+      `⚠️ 通信エラー（${err.type}）が発生しました。\n学校のWi-Fi制限で通信が止められているか、電波が不安定です。別のWi-Fiで試すか、もう一度「部屋を作成する」を押してください。`,
+      true
+    );
   });
 }
 
 function joinGuestRoom() {
-  if (typeof Peer === "undefined") {
-    alert("通信ライブラリ（PeerJS）の読み込みに失敗しました。");
-    return;
-  }
   const code = joinRoomCodeInput ? joinRoomCodeInput.value.trim() : "";
   if (!/^\d{4}$/.test(code)) {
-    alert("4桁の半角数字でルーム番号を入力してください。");
+    setStatusBox(guestStatusMsg, "⚠️ 4桁の半角数字でルーム番号を入力してください。", true);
     return;
   }
+
+  if (typeof Peer === "undefined") {
+    setStatusBox(
+      guestStatusMsg,
+      "⚠️ 通信ライブラリが読み込めませんでした。\n学校のWi-Fi制限で外部通信がブロックされている可能性があります。",
+      true
+    );
+    return;
+  }
+
   const myName = (guestNameInput ? guestNameInput.value.trim() : "") || "ゲスト";
 
   cleanupNetwork();
   netRole = "guest";
   currentRoomCode = code;
 
-  if (guestStatusMsg) {
-    guestStatusMsg.removeAttribute("hidden");
-    guestStatusMsg.textContent = `📡 ルーム #${code} を探しています…`;
+  setStatusBox(guestStatusMsg, `📡 ルーム #${code} を探しています…（数秒お待ちください）`, false);
+
+  try {
+    peerInstance = new Peer();
+  } catch (e) {
+    setStatusBox(guestStatusMsg, "⚠️ 通信の初期化に失敗しました。", true);
+    return;
   }
 
-  peerInstance = new Peer();
+  let isConnected = false;
+  connectTimeoutTimer = setTimeout(() => {
+    if (!isConnected) {
+      setStatusBox(
+        guestStatusMsg,
+        `⚠️ ルーム #${code} に接続できませんでした。\n・番号が間違っていないか\n・学校のWi-Fi制限で通信が止められていないか\nを確認してください。`,
+        true
+      );
+    }
+  }, 8000);
+
   peerInstance.on("open", () => {
     const conn = peerInstance.connect(PEER_PREFIX + code, { reliable: true });
     guestConnection = conn;
 
     conn.on("open", () => {
+      isConnected = true;
+      if (connectTimeoutTimer) clearTimeout(connectTimeoutTimer);
       conn.send({ type: "JOIN_REQUEST", name: myName });
     });
 
     conn.on("data", (data) => {
       if (data.type === "JOIN_REJECTED") {
-        if (guestStatusMsg) guestStatusMsg.textContent = `❌ 参加できませんでした：${data.reason}`;
+        setStatusBox(guestStatusMsg, `❌ 参加できませんでした：${data.reason}`, true);
       } else {
         handleGuestIncomingData(data);
       }
@@ -2402,16 +2507,19 @@ function joinGuestRoom() {
       if (isMatchActive) {
         alert("ホストとの通信が切断されました。ホーム画面に戻ります。");
         returnToHomeScreen(true);
-      } else if (guestStatusMsg) {
-        guestStatusMsg.textContent = "⚠️ ホストとの接続が切れました。";
+      } else {
+        setStatusBox(guestStatusMsg, "⚠️ ホストとの接続が切れました。", true);
       }
     });
   });
 
   peerInstance.on("error", () => {
-    if (guestStatusMsg) {
-      guestStatusMsg.textContent = `❌ ルーム #${code} が見つかりませんでした。番号が合っているか確認してください。`;
-    }
+    if (connectTimeoutTimer) clearTimeout(connectTimeoutTimer);
+    setStatusBox(
+      guestStatusMsg,
+      `❌ ルーム #${code} が見つかりませんでした。番号が合っているか確認してください。`,
+      true
+    );
   });
 }
 
@@ -2441,26 +2549,26 @@ let lastMatchConfigs = null;
 let lastRoomLabel = "デリバリーバトル";
 
 if (startGameBtn) {
-  startGameBtn.onclick = () => {
+  startGameBtn.addEventListener("click", () => {
     cleanupNetwork();
     netRole = "local";
     myPlayerIndex = 0;
     lastMatchConfigs = null;
     lastRoomLabel = "ひとりモード";
     startNewMatch(null, lastRoomLabel);
-  };
+  });
 }
 
-if (roomMenuBtn) roomMenuBtn.onclick = openRoomScreen;
-if (roomCloseBtn) roomCloseBtn.onclick = () => { cleanupNetwork(); roomScreen && roomScreen.setAttribute("hidden", "true"); };
-if (roomReturnBtn) roomReturnBtn.onclick = () => { cleanupNetwork(); roomScreen && roomScreen.setAttribute("hidden", "true"); };
-if (tabCreateRoom) tabCreateRoom.onclick = () => switchRoomTab("host");
-if (tabJoinRoom) tabJoinRoom.onclick = () => switchRoomTab("guest");
-if (openHostRoomBtn) openHostRoomBtn.onclick = createHostRoom;
-if (joinRoomBtn) joinRoomBtn.onclick = joinGuestRoom;
+if (roomMenuBtn) roomMenuBtn.addEventListener("click", openRoomScreen);
+if (roomCloseBtn) roomCloseBtn.addEventListener("click", () => { cleanupNetwork(); roomScreen && roomScreen.setAttribute("hidden", "true"); });
+if (roomReturnBtn) roomReturnBtn.addEventListener("click", () => { cleanupNetwork(); roomScreen && roomScreen.setAttribute("hidden", "true"); });
+if (tabCreateRoom) tabCreateRoom.addEventListener("click", () => switchRoomTab("host"));
+if (tabJoinRoom) tabJoinRoom.addEventListener("click", () => switchRoomTab("guest"));
+if (openHostRoomBtn) openHostRoomBtn.addEventListener("click", createHostRoom);
+if (joinRoomBtn) joinRoomBtn.addEventListener("click", joinGuestRoom);
 
 if (startRoomGameBtn) {
-  startRoomGameBtn.onclick = () => {
+  startRoomGameBtn.addEventListener("click", () => {
     if (netRole !== "host") return;
     if (roomBotDiffSelect) {
       setBotDifficulty(roomBotDiffSelect.value);
@@ -2478,44 +2586,44 @@ if (startRoomGameBtn) {
     lastMatchConfigs = configs;
     lastRoomLabel = `ルーム #${currentRoomCode}`;
     startNewMatch(lastMatchConfigs, lastRoomLabel);
-  };
+  });
 }
 
-if (howtoBtn) howtoBtn.onclick = () => howtoScreen && howtoScreen.removeAttribute("hidden");
-if (howtoCloseBtn) howtoCloseBtn.onclick = () => howtoScreen && howtoScreen.setAttribute("hidden", "true");
-if (howtoReturnBtn) howtoReturnBtn.onclick = () => howtoScreen && howtoScreen.setAttribute("hidden", "true");
+if (howtoBtn) howtoBtn.addEventListener("click", () => howtoScreen && howtoScreen.removeAttribute("hidden"));
+if (howtoCloseBtn) howtoCloseBtn.addEventListener("click", () => howtoScreen && howtoScreen.setAttribute("hidden", "true"));
+if (howtoReturnBtn) howtoReturnBtn.addEventListener("click", () => howtoScreen && howtoScreen.setAttribute("hidden", "true"));
 
-if (zukanBtn) zukanBtn.onclick = openZukanScreen;
-if (zukanCloseBtn) zukanCloseBtn.onclick = () => zukanScreen && zukanScreen.setAttribute("hidden", "true");
-if (zukanReturnBtn) zukanReturnBtn.onclick = () => zukanScreen && zukanScreen.setAttribute("hidden", "true");
+if (zukanBtn) zukanBtn.addEventListener("click", openZukanScreen);
+if (zukanCloseBtn) zukanCloseBtn.addEventListener("click", () => zukanScreen && zukanScreen.setAttribute("hidden", "true"));
+if (zukanReturnBtn) zukanReturnBtn.addEventListener("click", () => zukanScreen && zukanScreen.setAttribute("hidden", "true"));
 
-if (shopCloseBtn) shopCloseBtn.onclick = closeShopScreen;
-if (shopReturnBtn) shopReturnBtn.onclick = closeShopScreen;
-if (garageCloseBtn) garageCloseBtn.onclick = closeGarageScreen;
-if (garageReturnBtn) garageReturnBtn.onclick = closeGarageScreen;
+if (shopCloseBtn) shopCloseBtn.addEventListener("click", closeShopScreen);
+if (shopReturnBtn) shopReturnBtn.addEventListener("click", closeShopScreen);
+if (garageCloseBtn) garageCloseBtn.addEventListener("click", closeGarageScreen);
+if (garageReturnBtn) garageReturnBtn.addEventListener("click", closeGarageScreen);
 
-if (cardBtn) cardBtn.onclick = openCardScreen;
-if (cardCloseBtn) cardCloseBtn.onclick = closeCardScreen;
-if (cardReturnBtn) cardReturnBtn.onclick = closeCardScreen;
+if (cardBtn) cardBtn.addEventListener("click", openCardScreen);
+if (cardCloseBtn) cardCloseBtn.addEventListener("click", closeCardScreen);
+if (cardReturnBtn) cardReturnBtn.addEventListener("click", closeCardScreen);
 
 if (replayBtn) {
-  replayBtn.onclick = () => {
+  replayBtn.addEventListener("click", () => {
     if (netRole === "guest") {
       alert("ホストが次のゲームを開始するのを待っています。");
       return;
     }
     startNewMatch(lastMatchConfigs, lastRoomLabel);
-  };
+  });
 }
 
 if (restartBtn) {
-  restartBtn.onclick = () => {
+  restartBtn.addEventListener("click", () => {
     returnToHomeScreen(true);
-  };
+  });
 }
 
-if (diceBtn) diceBtn.onclick = rollDice;
-window.onresize = resizeCanvas;
+if (diceBtn) diceBtn.addEventListener("click", rollDice);
+window.addEventListener("resize", resizeCanvas);
 
 const mapImage = new Image();
 mapImage.onload = () => {
