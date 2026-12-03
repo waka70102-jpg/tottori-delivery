@@ -117,14 +117,64 @@ if (!canvas || !ctx) {
 // ========================================
 // 2. 基本定数・Bot難易度・全16特産品データ・クイズ16問
 // ========================================
-const TOTAL_NODES = 69;
+const MAIN_NODES_COUNT = 69;
 const MAX_TURNS = 20;
-const BRANCH_INDICES = [8, 18, 28, 39, 50, 60];
-const SHORTCUT_LENGTH = 5;
-const MILKY_WAY_LENGTH = 10;
 
 const STORAGE_KEY = "tottori_delivery_save_v1";
 const PEER_PREFIX = "tottori-delivery-room-";
+
+// 二股分岐ルートの定義（メインマスから分岐し、合流先メインマスへつながる）
+const BRANCH_DEFINITIONS = [
+  {
+    id: "east_shortcut",
+    kind: "shortcut",
+    name: "🌲 若桜・八頭 近道ルート",
+    startMainId: 8,
+    endMainId: 16, // 本来8マスかかる区間を3マスでショートカット！
+    nodes: [
+      { x: 1350, y: 420, type: "blue", municipality: "若桜町", area: "東部" },
+      { x: 1270, y: 465, type: "card", municipality: "八頭町", area: "東部" },
+      { x: 1185, y: 505, type: "red", municipality: "鳥取市", area: "東部" }
+    ]
+  },
+  {
+    id: "central_shortcut",
+    kind: "shortcut",
+    name: "🌲 三朝・倉吉 湯けむり近道",
+    startMainId: 19,
+    endMainId: 28, // 本来9マスかかる区間を3マスで倉吉駅へ直行！
+    nodes: [
+      { x: 520, y: 520, type: "blue", municipality: "三朝町", area: "中部" },
+      { x: 390, y: 515, type: "shop", municipality: "倉吉市", area: "中部" },
+      { x: 265, y: 575, type: "blue", municipality: "倉吉市", area: "中部" }
+    ]
+  },
+  {
+    id: "west_shortcut",
+    kind: "shortcut",
+    name: "🌲 日野・伯耆 山麓ショートカット",
+    startMainId: 36,
+    endMainId: 45, // 本来9マスかかる区間を3マスで境港へ直行！
+    nodes: [
+      { x: 270, y: 365, type: "red", municipality: "日野町", area: "西部" },
+      { x: 310, y: 335, type: "blue", municipality: "伯耆町", area: "西部" },
+      { x: 345, y: 310, type: "card", municipality: "米子市", area: "西部" }
+    ]
+  },
+  {
+    id: "milkyway_east_west",
+    kind: "milkyway",
+    name: "🌌 星取県・天の川超特急ルート",
+    startMainId: 58, // 12ターン目以降に開通する超ショートカット！
+    endMainId: 4,   // 鳥取市〜岩美町へ一気にワープ級ショートカット（15マス分を4マスで突破）
+    nodes: [
+      { x: 1120, y: 320, type: "blue", municipality: "北栄町", area: "中部" },
+      { x: 1210, y: 265, type: "card", municipality: "湯梨浜町", area: "中部" },
+      { x: 1310, y: 235, type: "blue", municipality: "鳥取市", area: "東部" },
+      { x: 1410, y: 245, type: "blue", municipality: "岩美町", area: "東部" }
+    ]
+  }
+];
 
 const BOT_DIFFICULTY_CONFIG = {
   easy: {
@@ -403,9 +453,9 @@ function updateTitleRankBadge() {
 let netRole = "local"; // "local" | "host" | "guest"
 let myPlayerIndex = 0; // 自分の操作担当インデックス（0〜3）
 let peerInstance = null;
-let hostConnections = []; // ホスト側: [{ conn, peerId, name, playerIndex }]
-let guestConnection = null; // ゲスト側: DataConnection
-let lobbyParticipants = []; // [{ name, isRemote, peerId }]
+let hostConnections = [];
+let guestConnection = null;
+let lobbyParticipants = [];
 let lastBroadcastTime = 0;
 let connectTimeoutTimer = null;
 
@@ -570,7 +620,7 @@ function handleGuestIncomingData(data) {
       } else if (data.modal === "quiz") {
         openQuizModal(data.quiz);
       } else if (data.modal === "branch") {
-        showBranchChoice();
+        showBranchChoice(data.branchDef);
       }
     }
   } else if (data.type === "END_GAME") {
@@ -659,8 +709,7 @@ function handleHostIncomingAction(conn, data) {
   } else if (data.type === "ACTION_ANSWER_QUIZ") {
     answerQuiz(data.selected, data.correct);
   } else if (data.type === "ACTION_BRANCH_CHOICE") {
-    selectedBranchRoute = data.route;
-    movePlayerStep();
+    applyBranchSelection(data.choice, data.branchDef);
   } else if (data.type === "ACTION_USE_CARD") {
     const p = players[turnPlayerIndex];
     if (p && p.cards[data.index]) {
@@ -687,6 +736,7 @@ let MAP_WIDTH = BASE_MAP_WIDTH;
 let MAP_HEIGHT = BASE_MAP_HEIGHT;
 
 let boardNodes = [];
+let branchRoutes = []; // 実際のサブマス配列を含んだ分岐データ
 let currentTurn = 1;
 let isNightMode = false;
 let starPositions = [];
@@ -710,7 +760,7 @@ let nodeClosedThisTurn = false;
 let forcedSteps = null;
 
 let mapLoaded = false;
-let selectedBranchRoute = null;
+let branchPromptHandledAtNode = null;
 let branchOverlay = null;
 
 function createDefaultPlayers(customConfigs = null) {
@@ -777,7 +827,7 @@ function returnToHomeScreen(skipConfirm = false) {
   turnStartedByDice = false;
   remainingSteps = 0;
   waitingForTapCallback = null;
-  selectedBranchRoute = null;
+  branchPromptHandledAtNode = null;
   closeBranchChoice();
 
   [shopScreen, garageScreen, cardScreen, quizScreen, resultScreen, roomScreen, howtoScreen, zukanScreen].forEach(el => {
@@ -885,7 +935,7 @@ window.addEventListener("click", (e) => {
 });
 
 // ========================================
-// 7. マス＆ルート生成（全19市町村配置）
+// 7. マス＆二股分岐ルート生成（全19市町村配置）
 // ========================================
 function createPath(anchors, count) {
   const points = anchors.map(([x, y]) => ({ x, y }));
@@ -942,9 +992,10 @@ function getTownByNodeIndex(id) {
 }
 
 function generateBoardNodes() {
-  const path = createPath(routeAnchors, TOTAL_NODES);
+  const path = createPath(routeAnchors, MAIN_NODES_COUNT);
+  const branchStartSet = new Set(BRANCH_DEFINITIONS.map(b => b.startMainId));
 
-  const baseTypes = { normal: 20, blue: 15, red: 13, shop: 0, card: 2 };
+  const baseTypes = { normal: 22, blue: 15, red: 13, shop: 0, card: 3 };
   const randomPool = [];
   for (const [type, count] of Object.entries(baseTypes)) {
     for (let i = 0; i < count; i++) randomPool.push(type);
@@ -958,7 +1009,7 @@ function generateBoardNodes() {
   function getGuaranteedShopIndices(start, end, count) {
     const candidates = [];
     for (let i = start; i <= end; i++) {
-      if (!GARAGE_SPOT_MAP[i] && !BRANCH_INDICES.includes(i)) candidates.push(i);
+      if (!GARAGE_SPOT_MAP[i] && !branchStartSet.has(i)) candidates.push(i);
     }
     for (let i = candidates.length - 1; i > 0; i--) {
       const j = Math.floor(Math.random() * (i + 1));
@@ -974,6 +1025,7 @@ function generateBoardNodes() {
   ]);
 
   let poolIndex = 0;
+  // 1. メインルートのノード生成（ID: 0 〜 68）
   boardNodes = path.map((point, index) => {
     const town = getTownByNodeIndex(index);
     let type;
@@ -982,7 +1034,7 @@ function generateBoardNodes() {
     if (GARAGE_SPOT_MAP[index]) {
       type = "garage";
       spotName = GARAGE_SPOT_MAP[index];
-    } else if (BRANCH_INDICES.includes(index)) {
+    } else if (branchStartSet.has(index)) {
       type = "branch";
     } else if (guaranteedShops.has(index)) {
       type = "shop";
@@ -990,7 +1042,53 @@ function generateBoardNodes() {
       type = randomPool[poolIndex++] || "normal";
     }
 
-    return { id: index, x: point.x, y: point.y, type, municipality: town.name, area: town.area, spotName };
+    return {
+      id: index,
+      x: point.x,
+      y: point.y,
+      type,
+      municipality: town.name,
+      area: town.area,
+      spotName,
+      isBranchSub: false,
+      branchId: null,
+      branchKind: null,
+      nextNodeId: (index + 1) % MAIN_NODES_COUNT
+    };
+  });
+
+  // 2. 二股分岐ルートのサブマス生成（ID: 69 〜）
+  branchRoutes = [];
+  BRANCH_DEFINITIONS.forEach(def => {
+    const subIds = [];
+    def.nodes.forEach((nInfo, subIdx) => {
+      const newId = boardNodes.length;
+      subIds.push(newId);
+      boardNodes.push({
+        id: newId,
+        x: nInfo.x,
+        y: nInfo.y,
+        type: nInfo.type,
+        municipality: nInfo.municipality,
+        area: nInfo.area,
+        spotName: null,
+        isBranchSub: true,
+        branchId: def.id,
+        branchKind: def.kind,
+        nextNodeId: def.endMainId // 仮設定（下で連結）
+      });
+    });
+
+    // サブマス同士を連結し、最後のサブマスを合流先のメインマスへつなぐ
+    for (let i = 0; i < subIds.length; i++) {
+      const currId = subIds[i];
+      boardNodes[currId].nextNodeId = (i < subIds.length - 1) ? subIds[i + 1] : def.endMainId;
+    }
+
+    branchRoutes.push({
+      ...def,
+      subNodeIds: subIds
+    });
   });
 
   if (boardNodes[0]) {
@@ -1057,7 +1155,7 @@ function updatePieceAnimations() {
 }
 
 // ========================================
-// 9. HUD＆描画
+// 9. HUD＆描画（二股分岐道路の描画対応）
 // ========================================
 function updateHUD() {
   const ap = getActivePlayer();
@@ -1117,6 +1215,60 @@ function resizeCanvas() {
   ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
 }
 
+function drawBranchRoads(pulse) {
+  branchRoutes.forEach(br => {
+    if (br.kind === "milkyway" && !isNightMode) return; // 天の川ルートは夜モードのみ表示
+
+    const startNode = boardNodes[br.startMainId];
+    const endNode = boardNodes[br.endMainId];
+    if (!startNode || !endNode) return;
+
+    const pts = [
+      startNode,
+      ...br.subNodeIds.map(id => boardNodes[id]),
+      endNode
+    ];
+
+    ctx.save();
+    ctx.lineCap = "round";
+    ctx.lineJoin = "round";
+
+    // 外枠
+    ctx.beginPath();
+    pts.forEach((pt, idx) => {
+      if (idx === 0) ctx.moveTo(pt.x, pt.y);
+      else ctx.lineTo(pt.x, pt.y);
+    });
+    ctx.lineWidth = 18;
+    ctx.strokeStyle = br.kind === "milkyway"
+      ? `rgba(224, 64, 251, ${0.45 + pulse * 0.35})`
+      : "rgba(255, 255, 255, 0.85)";
+    ctx.stroke();
+
+    // 道路本体
+    ctx.beginPath();
+    pts.forEach((pt, idx) => {
+      if (idx === 0) ctx.moveTo(pt.x, pt.y);
+      else ctx.lineTo(pt.x, pt.y);
+    });
+    ctx.lineWidth = 12;
+    ctx.strokeStyle = br.kind === "milkyway" ? "#6a1b9a" : "#e65100";
+    ctx.stroke();
+
+    // 中央破線
+    ctx.beginPath();
+    pts.forEach((pt, idx) => {
+      if (idx === 0) ctx.moveTo(pt.x, pt.y);
+      else ctx.lineTo(pt.x, pt.y);
+    });
+    ctx.setLineDash([7, 7]);
+    ctx.lineWidth = 2.5;
+    ctx.strokeStyle = br.kind === "milkyway" ? "#80d8ff" : "#ffe082";
+    ctx.stroke();
+    ctx.restore();
+  });
+}
+
 function draw() {
   if (!ctx || !canvas) return;
   updatePieceAnimations();
@@ -1152,7 +1304,11 @@ function draw() {
 
   const pulse = (Math.sin(Date.now() / 180) + 1) / 2;
 
-  if (boardNodes.length > 1) {
+  // 1. 二股分岐ルート（近道・天の川）を先に描画
+  drawBranchRoads(pulse);
+
+  // 2. メインルートの道路を描画
+  if (boardNodes.length >= MAIN_NODES_COUNT) {
     const roadWidth = 22;
 
     ctx.save();
@@ -1161,7 +1317,7 @@ function draw() {
     ctx.shadowOffsetY = 4;
 
     ctx.beginPath();
-    for (let i = 0; i < boardNodes.length; i++) {
+    for (let i = 0; i < MAIN_NODES_COUNT; i++) {
       if (i === 0) ctx.moveTo(boardNodes[i].x, boardNodes[i].y);
       else ctx.lineTo(boardNodes[i].x, boardNodes[i].y);
     }
@@ -1175,7 +1331,7 @@ function draw() {
     ctx.restore();
 
     ctx.beginPath();
-    for (let i = 0; i < boardNodes.length; i++) {
+    for (let i = 0; i < MAIN_NODES_COUNT; i++) {
       if (i === 0) ctx.moveTo(boardNodes[i].x, boardNodes[i].y);
       else ctx.lineTo(boardNodes[i].x, boardNodes[i].y);
     }
@@ -1187,7 +1343,7 @@ function draw() {
     ctx.stroke();
 
     ctx.beginPath();
-    for (let i = 0; i < boardNodes.length; i++) {
+    for (let i = 0; i < MAIN_NODES_COUNT; i++) {
       if (i === 0) ctx.moveTo(boardNodes[i].x, boardNodes[i].y);
       else ctx.lineTo(boardNodes[i].x, boardNodes[i].y);
     }
@@ -1199,10 +1355,15 @@ function draw() {
     ctx.setLineDash([]);
   }
 
-  const nodeRadius = 17;
+  // 3. マス（メイン＋分岐サブマス）の描画
   const selfP = players[myPlayerIndex] || getActivePlayer();
 
   for (const node of boardNodes) {
+    // 夜モード前の天の川サブマスは非表示
+    if (node.branchKind === "milkyway" && !isNightMode) continue;
+
+    const nodeRadius = node.isBranchSub ? 14 : 17;
+
     if (selfP && selfP.hasProduct && selfP.mission && !selfP.mission.completed && node.id === selfP.mission.destinationNodeId) {
       ctx.beginPath();
       ctx.arc(node.x, node.y, nodeRadius + 10 + pulse * 7, 0, Math.PI * 2);
@@ -1220,7 +1381,7 @@ function draw() {
 
     ctx.beginPath();
     ctx.arc(node.x, node.y, nodeRadius + 2.5, 0, Math.PI * 2);
-    ctx.fillStyle = "#ffffff";
+    ctx.fillStyle = node.branchKind === "milkyway" ? "#e040fb" : "#ffffff";
     ctx.fill();
     ctx.restore();
 
@@ -1232,7 +1393,7 @@ function draw() {
     ctx.strokeStyle = "#1a1a1a";
     ctx.stroke();
 
-    ctx.font = "bold 13px sans-serif";
+    ctx.font = node.isBranchSub ? "bold 11px sans-serif" : "bold 13px sans-serif";
     ctx.textAlign = "center";
     ctx.textBaseline = "middle";
     if (node.type === "shop") ctx.fillText("🏪", node.x, node.y);
@@ -1240,31 +1401,35 @@ function draw() {
     else if (node.type === "card") ctx.fillText("🎴", node.x, node.y);
     else if (node.type === "branch") ctx.fillText("🪧", node.x, node.y);
 
-    const prevNode = boardNodes[(node.id - 1 + TOTAL_NODES) % TOTAL_NODES];
-    const isMunicipalityStart = !prevNode || prevNode.municipality !== node.municipality;
+    // メインルートの市町村・駅名ラベル描画
+    if (!node.isBranchSub) {
+      const prevNode = boardNodes[(node.id - 1 + MAIN_NODES_COUNT) % MAIN_NODES_COUNT];
+      const isMunicipalityStart = !prevNode || prevNode.municipality !== node.municipality;
 
-    if (node.type === "garage" && node.spotName) {
-      const label = `${node.municipality}・${node.spotName}`;
-      ctx.font = "900 13px sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "bottom";
-      ctx.lineWidth = 4;
-      ctx.strokeStyle = "#000000";
-      ctx.strokeText(label, node.x, node.y - nodeRadius - 5);
-      ctx.fillStyle = "#ffe600";
-      ctx.fillText(label, node.x, node.y - nodeRadius - 5);
-    } else if (isMunicipalityStart) {
-      ctx.font = "bold 11px sans-serif";
-      ctx.textAlign = "center";
-      ctx.textBaseline = "bottom";
-      ctx.lineWidth = 3.5;
-      ctx.strokeStyle = "#000000";
-      ctx.strokeText(node.municipality, node.x, node.y - nodeRadius - 4);
-      ctx.fillStyle = "#ffffff";
-      ctx.fillText(node.municipality, node.x, node.y - nodeRadius - 4);
+      if (node.type === "garage" && node.spotName) {
+        const label = `${node.municipality}・${node.spotName}`;
+        ctx.font = "900 13px sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "bottom";
+        ctx.lineWidth = 4;
+        ctx.strokeStyle = "#000000";
+        ctx.strokeText(label, node.x, node.y - nodeRadius - 5);
+        ctx.fillStyle = "#ffe600";
+        ctx.fillText(label, node.x, node.y - nodeRadius - 5);
+      } else if (isMunicipalityStart) {
+        ctx.font = "bold 11px sans-serif";
+        ctx.textAlign = "center";
+        ctx.textBaseline = "bottom";
+        ctx.lineWidth = 3.5;
+        ctx.strokeStyle = "#000000";
+        ctx.strokeText(node.municipality, node.x, node.y - nodeRadius - 4);
+        ctx.fillStyle = "#ffffff";
+        ctx.fillText(node.municipality, node.x, node.y - nodeRadius - 4);
+      }
     }
   }
 
+  // 4. プレイヤーコマの描画
   const drawOrder = [0, 1, 2, 3].sort((a, b) => (a === turnPlayerIndex ? 1 : b === turnPlayerIndex ? -1 : 0));
 
   drawOrder.forEach(idx => {
@@ -1274,6 +1439,7 @@ function draw() {
     const offset = PIECE_OFFSETS[idx % PIECE_OFFSETS.length];
     const px = p.visualX + offset.x;
     const py = p.visualY + offset.y - p.hop;
+    const nodeRadius = 17;
 
     ctx.beginPath();
     ctx.ellipse(p.visualX + offset.x, p.visualY + offset.y + 8, nodeRadius * 0.85, nodeRadius * 0.42, 0, 0, Math.PI * 2);
@@ -1341,14 +1507,18 @@ function gameLoop() {
 // 10. ミッション作成（プレイヤー個別管理）
 // ========================================
 function createMissionForPlayer(p, customPrefix = null) {
+  // メインルートのうち分岐マス・赤マス以外を配達先候補にする
   let candidates = boardNodes.filter(node => {
-    if (node.type === "branch" || node.type === "red") return false;
-    let distance = (node.id - p.position + TOTAL_NODES) % TOTAL_NODES;
-    return distance >= 5 && distance <= 25;
+    if (node.isBranchSub || node.type === "branch" || node.type === "red") return false;
+    if (p.position < MAIN_NODES_COUNT) {
+      let distance = (node.id - p.position + MAIN_NODES_COUNT) % MAIN_NODES_COUNT;
+      return distance >= 5 && distance <= 25;
+    }
+    return true;
   });
 
   if (candidates.length === 0) {
-    candidates = boardNodes.filter(node => node.type !== "branch" && node.type !== "red" && node.id !== p.position);
+    candidates = boardNodes.filter(node => !node.isBranchSub && node.type !== "branch" && node.type !== "red" && node.id !== p.position);
   }
 
   const dest = candidates[Math.floor(Math.random() * candidates.length)];
@@ -1386,7 +1556,7 @@ function showMissionMessage(p, customPrefix = null) {
 }
 
 // ========================================
-// 11. サイコロ・移動処理（ローカル＆通信対応）
+// 11. サイコロ・移動処理（実サブマス歩行＆二股分岐対応）
 // ========================================
 function rollDice() {
   if (!isMatchActive) return;
@@ -1414,6 +1584,7 @@ function executeRollDiceCore() {
 
   turnStartedByDice = true;
   nodeClosedThisTurn = false;
+  branchPromptHandledAtNode = null;
 
   let roll = forcedSteps ? forcedSteps : Math.floor(Math.random() * 6) + 1;
   forcedSteps = null;
@@ -1435,6 +1606,41 @@ function executeRollDiceCore() {
   setTimeout(movePlayerStep, 350);
 }
 
+function getBranchAtMainNode(mainId) {
+  return branchRoutes.find(b => {
+    if (b.startMainId !== mainId) return false;
+    if (b.kind === "milkyway" && !isNightMode) return false;
+    return true;
+  }) || null;
+}
+
+function applyBranchSelection(choice, branchDef) {
+  const p = getActivePlayer();
+  if (!p || !branchDef) return;
+
+  branchPromptHandledAtNode = p.position;
+
+  if (choice === "branch" && branchDef.subNodeIds && branchDef.subNodeIds.length > 0) {
+    // 分岐ルートの最初のサブマスへ1歩進む
+    p.position = branchDef.subNodeIds[0];
+    remainingSteps--;
+    setMessageWithTap(`🪧 ${p.name} は『${branchDef.name}』へ進んだ！（残り${remainingSteps}マス）`, null);
+  } else {
+    // 通常ルートへ1歩進む
+    p.position = (p.position + 1) % MAIN_NODES_COUNT;
+    remainingSteps--;
+    setMessageWithTap(`➡️ ${p.name} は通常ルートを進んだ！（残り${remainingSteps}マス）`, null);
+  }
+
+  if (checkDelivery()) return;
+
+  if (remainingSteps > 0) {
+    setTimeout(movePlayerStep, 260);
+  } else {
+    setTimeout(finishPlayerTurn, 260);
+  }
+}
+
 function movePlayerStep() {
   if (!isMatchActive) return;
   const p = getActivePlayer();
@@ -1445,57 +1651,29 @@ function movePlayerStep() {
     return;
   }
 
-  if (boardNodes[p.position].type === "branch" && selectedBranchRoute === null) {
-    if (p.isRemote) {
-      broadcastEventToGuests({
-        type: "OPEN_REMOTE_MODAL",
-        targetPlayerIndex: p.id,
-        modal: "branch"
-      });
-    } else {
-      showBranchChoice();
-    }
-    return;
-  }
+  const currentNode = boardNodes[p.position];
 
-  if (selectedBranchRoute === "milkyway" || selectedBranchRoute === "shortcut") {
-    const skipLen = (selectedBranchRoute === "milkyway") ? MILKY_WAY_LENGTH : SHORTCUT_LENGTH;
-    selectedBranchRoute = null;
-
-    let passedDest = false;
-    if (p.hasProduct && p.mission && !p.mission.completed) {
-      for (let s = 1; s <= skipLen; s++) {
-        const checkId = (p.position + s) % TOTAL_NODES;
-        if (checkId === p.mission.destinationNodeId) {
-          passedDest = true;
-          break;
-        }
+  // 分岐地点にいて、まだこのマスで分岐選択をしていない場合
+  if (currentNode && currentNode.type === "branch" && branchPromptHandledAtNode !== p.position) {
+    const branchDef = getBranchAtMainNode(p.position);
+    if (branchDef) {
+      if (p.isRemote) {
+        broadcastEventToGuests({
+          type: "OPEN_REMOTE_MODAL",
+          targetPlayerIndex: p.id,
+          modal: "branch",
+          branchDef
+        });
+      } else {
+        showBranchChoice(branchDef);
       }
-    }
-
-    p.position = (p.position + skipLen) % TOTAL_NODES;
-    remainingSteps = Math.max(0, remainingSteps - skipLen);
-
-    if (passedDest) {
-      isMoving = false;
-      const stepsLeftAfterSkip = remainingSteps;
-      setMessageWithTap(`💨 分岐スキップで元の届け先を通り過ぎた！ 新しい配達先が決まったよ！`, () => {
-        createMissionForPlayer(p, "🔄 届け先変更！");
-        if (stepsLeftAfterSkip > 0) {
-          remainingSteps = stepsLeftAfterSkip;
-          isMoving = true;
-          setTimeout(movePlayerStep, 260);
-        } else {
-          finishPlayerTurn();
-        }
-      });
       return;
     }
-  } else {
-    selectedBranchRoute = null;
-    p.position = (p.position + 1) % TOTAL_NODES;
-    remainingSteps--;
   }
+
+  // 1マス先へ進む（サブマスならサブマスの次へ、メインならメインの次へ）
+  p.position = currentNode ? currentNode.nextNodeId : ((p.position + 1) % MAIN_NODES_COUNT);
+  remainingSteps--;
 
   if (checkDelivery()) return;
 
@@ -1660,13 +1838,13 @@ function checkDelivery() {
 }
 
 // ========================================
-// 12. ターン進行 ＆ 難易度対応Bot AI
+// 12. ターン進行 ＆ 難易度対応Bot AI（分岐ルート走行対応）
 // ========================================
 function checkNightModeToggle() {
   if (currentTurn >= 12 && !isNightMode) {
     isNightMode = true;
     document.body.classList.add("night-mode");
-    setMessageWithTap(`🌌 12ターン目！「星取県（夜モード）」突入！ 「天の川ルート」が開通したよ！`, null);
+    setMessageWithTap(`🌌 12ターン目！「星取県（夜モード）」突入！ 琴浦・北栄から「天の川超特急ルート」が開通したよ！`, null);
   }
 }
 
@@ -1740,7 +1918,18 @@ function startBotTurn(bot) {
     function moveBotStep() {
       if (!isMatchActive) return;
       if (stepsLeft > 0) {
-        bot.position = (bot.position + 1) % TOTAL_NODES;
+        const currNode = boardNodes[bot.position];
+        // Botが分岐マスに差し掛かったら50%の確率で近道・天の川ルートに入る
+        if (currNode && currNode.type === "branch") {
+          const br = getBranchAtMainNode(bot.position);
+          if (br && Math.random() < 0.55) {
+            bot.position = br.subNodeIds[0];
+            stepsLeft--;
+            setTimeout(moveBotStep, 210);
+            return;
+          }
+        }
+        bot.position = currNode ? currNode.nextNodeId : ((bot.position + 1) % MAIN_NODES_COUNT);
         stepsLeft--;
         setTimeout(moveBotStep, 210);
       } else {
@@ -1860,6 +2049,7 @@ function startNewMatch(customConfigs = null, roomLabel = "デリバリーバト�
   isMoving = false;
   turnStartedByDice = false;
   remainingSteps = 0;
+  branchPromptHandledAtNode = null;
   document.body.classList.remove("night-mode");
 
   const diffCfg = BOT_DIFFICULTY_CONFIG[currentBotDifficulty] || BOT_DIFFICULTY_CONFIG.normal;
@@ -1892,7 +2082,7 @@ function startNewMatch(customConfigs = null, roomLabel = "デリバリーバト�
 }
 
 // ========================================
-// 13. カード・クイズ・お店・車庫・図鑑・ルーム通信モーダル
+// 13. カード・クイズ・お店・車庫・図鑑・分岐選択モーダル
 // ========================================
 function getRandomCard() {
   const pool = [
@@ -2175,54 +2365,63 @@ function createBranchOverlay() {
   branchOverlay = document.createElement("div");
   Object.assign(branchOverlay.style, {
     position: "fixed", left: "50%", top: "50%", transform: "translate(-50%, -50%)",
-    width: "min(360px, 88vw)", padding: "22px", background: "#ffffff",
-    border: "3px solid #35b8a0", borderRadius: "18px", textAlign: "center", zIndex: "9999"
+    width: "min(380px, 90vw)", padding: "22px", background: "#fffdf0",
+    border: "4px solid #35b8a0", borderRadius: "20px", textAlign: "center", zIndex: "9999",
+    boxShadow: "0 10px 30px rgba(0,0,0,0.45)"
   });
   document.body.appendChild(branchOverlay);
 }
 
-function showBranchChoice() {
+function showBranchChoice(branchDef) {
   createBranchOverlay();
   branchOverlay.replaceChildren();
 
   const title = document.createElement("h2");
-  title.textContent = "🪧 分岐地点！";
-  const btn1 = document.createElement("button");
-  btn1.textContent = "➡️ 通常ルート（＋1マス）";
-  styleBranchBtn(btn1, "#2788ff");
+  title.style.margin = "0 0 8px";
+  title.style.color = "#58351b";
+  title.textContent = "🪧 二股の別れ道！";
 
-  const btn2 = document.createElement("button");
-  btn2.textContent = "🌲 近道ルート（＋5マススキップ！）";
-  styleBranchBtn(btn2, "#ff8c32");
+  const sub = document.createElement("p");
+  sub.style.fontSize = "13px";
+  sub.style.color = "#666";
+  sub.style.margin = "0 0 14px";
+  sub.textContent = `残り ${remainingSteps} マス進めます。どちらの道を行く？`;
 
-  branchOverlay.append(title, btn1, btn2);
+  const btnNormal = document.createElement("button");
+  btnNormal.textContent = "➡️ 通常ルート（大通りを進む）";
+  styleBranchBtn(btnNormal, "#2788ff");
 
-  const selectRoute = (route) => {
+  const isMilky = branchDef && branchDef.kind === "milkyway";
+  const btnBranch = document.createElement("button");
+  btnBranch.textContent = isMilky
+    ? `🌌 ${branchDef.name}（超ショートカット！）`
+    : `🌲 ${branchDef ? branchDef.name : "近道ルート"}（ショートカット！）`;
+  styleBranchBtn(btnBranch, isMilky ? "#9c27b0" : "#ff8c32");
+
+  branchOverlay.append(title, sub, btnNormal, btnBranch);
+
+  const choose = (choice) => {
     closeBranchChoice();
     if (netRole === "guest") {
       if (guestConnection && guestConnection.open) {
-        guestConnection.send({ type: "ACTION_BRANCH_CHOICE", route });
+        guestConnection.send({ type: "ACTION_BRANCH_CHOICE", choice, branchDef });
       }
     } else {
-      selectedBranchRoute = route;
-      movePlayerStep();
+      applyBranchSelection(choice, branchDef);
     }
   };
 
-  if (isNightMode) {
-    const btn3 = document.createElement("button");
-    btn3.textContent = "🌌 天の川ルート（＋10マス超スキップ！）";
-    styleBranchBtn(btn3, "#9c27b0");
-    branchOverlay.append(btn3);
-    btn3.onclick = () => selectRoute("milkyway");
-  }
-
-  btn1.onclick = () => selectRoute("normal");
-  btn2.onclick = () => selectRoute("shortcut");
+  btnNormal.onclick = () => choose("normal");
+  btnBranch.onclick = () => choose("branch");
 }
 
 function styleBranchBtn(btn, col) {
-  Object.assign(btn.style, { display: "block", width: "100%", padding: "12px", margin: "8px 0", background: col, color: "#fff", border: "none", borderRadius: "8px", fontWeight: "bold", cursor: "pointer" });
+  Object.assign(btn.style, {
+    display: "block", width: "100%", padding: "13px", margin: "8px 0",
+    background: col, color: "#fff", border: "2px solid #fff",
+    borderRadius: "12px", fontWeight: "bold", fontSize: "14px",
+    boxShadow: "0 4px 0 rgba(0,0,0,0.25)", cursor: "pointer"
+  });
 }
 
 function closeBranchChoice() {
