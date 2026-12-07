@@ -54,10 +54,7 @@ const zukanCloseBtn = document.getElementById("zukanCloseBtn");
 const zukanReturnBtn = document.getElementById("zukanReturnBtn");
 const zukanGrid = document.getElementById("zukanGrid");
 
-const gameHud = document.getElementById("gameHud");
-const hudTitleBar = document.getElementById("hudTitleBar");
 const hudHomeBtn = document.getElementById("hudHomeBtn");
-const hudToggleBtn = document.getElementById("hudToggleBtn");
 const hudRoomLabel = document.getElementById("hudRoomLabel");
 
 const turnDisplay = document.getElementById("turnDisplay");
@@ -115,7 +112,7 @@ if (!canvas || !ctx) {
 }
 
 // ========================================
-// 2. 基本定数・Bot難易度・全16特産品データ・クイズ16問
+// 2. 基本定数・分岐ルート定義・全16特産品・クイズ16問
 // ========================================
 const MAIN_NODES_COUNT = 69;
 const MAX_TURNS = 20;
@@ -123,6 +120,7 @@ const MAX_TURNS = 20;
 const STORAGE_KEY = "tottori_delivery_save_v1";
 const PEER_PREFIX = "tottori-delivery-room-";
 
+// 二股分岐ルートの定義（大通りと重ならず自然にショートカットする配置）
 const BRANCH_DEFINITIONS = [
   {
     id: "east_shortcut",
@@ -174,6 +172,7 @@ const BRANCH_DEFINITIONS = [
     ]
   }
 ];
+
 const BOT_DIFFICULTY_CONFIG = {
   easy: {
     label: "🌱やさしい",
@@ -368,21 +367,17 @@ const NODE_COLORS = {
   card: "#ffd000"
 };
 
+// 凹みやX字交差をなくした滑らかな鳥取県一周ルート
 const routeAnchors = [
-  // 東部（鳥取市 ➔ 岩美町 ➔ 若桜町 ➔ 智頭町 ➔ 八頭町 ➔ 鳥取市南）
   [1215, 315], [1305, 290], [1395, 280], [1475, 295], [1510, 355],
   [1495, 425], [1445, 480], [1375, 515], [1295, 545], [1215, 565],
   [1135, 575],
-  // 中部南側（三朝町 ➔ 倉吉市 ➔ 江府町方面へ）
   [1045, 580], [955, 580], [865, 580], [775, 575], [685, 570],
   [595, 570], [515, 585],
-  // 西部南側〜内陸（江府町 ➔ 日南町 ➔ 日野町 ➔ 南部町 ➔ 伯耆町）
   [435, 610], [355, 645], [275, 685], [210, 695], [180, 645],
   [185, 575], [195, 505], [205, 435],
-  // 西部北側〜弓ヶ浜半島（米子市 ➔ 境港市 ➔ 日吉津村 ➔ 大山町）
   [215, 365], [220, 305], [220, 245], [255, 255], [295, 285],
   [355, 295], [435, 305], [515, 320],
-  // 中部北側〜東部へ戻る（琴浦町 ➔ 北栄町 ➔ 湯梨浜町 ➔ 鳥取市：凹みのない滑らかな曲線）
   [605, 335], [695, 355], [785, 375], [875, 395], [965, 400],
   [1055, 380], [1135, 350], [1215, 315]
 ];
@@ -453,8 +448,8 @@ function updateTitleRankBadge() {
 // ========================================
 // 4. オンライン通信対戦（PeerJS）状態管理
 // ========================================
-let netRole = "local"; // "local" | "host" | "guest"
-let myPlayerIndex = 0; // 自分の操作担当インデックス（0〜3）
+let netRole = "local";
+let myPlayerIndex = 0;
 let peerInstance = null;
 let hostConnections = [];
 let guestConnection = null;
@@ -635,7 +630,7 @@ function applySyncedPlayers(syncedList, snapPosition = false) {
   if (!Array.isArray(syncedList)) return;
   if (players.length !== syncedList.length) {
     players = syncedList.map(sp => {
-      const node = boardNodes[sp.position] || { x: 1220, y: 320 };
+      const node = boardNodes[sp.position] || { x: 1215, y: 315 };
       return {
         ...sp,
         visualX: node.x,
@@ -739,7 +734,7 @@ let MAP_WIDTH = BASE_MAP_WIDTH;
 let MAP_HEIGHT = BASE_MAP_HEIGHT;
 
 let boardNodes = [];
-let branchRoutes = []; // 実際のサブマス配列を含んだ分岐データ
+let branchRoutes = [];
 let currentTurn = 1;
 let isNightMode = false;
 let starPositions = [];
@@ -752,8 +747,8 @@ let turnPlayerIndex = 0;
 let waitingForTapCallback = null;
 
 let isZoomedIn = true;
-let camX = 1220;
-let camY = 320;
+let camX = 1215;
+let camY = 315;
 let camZoom = 1.65;
 
 let remainingSteps = 0;
@@ -774,8 +769,8 @@ function createDefaultPlayers(customConfigs = null) {
     { name: "ラクダ号", isBot: true, isRemote: false }
   ];
 
-  const startX = boardNodes[0] ? boardNodes[0].x : 1220;
-  const startY = boardNodes[0] ? boardNodes[0].y : 320;
+  const startX = boardNodes[0] ? boardNodes[0].x : 1215;
+  const startY = boardNodes[0] ? boardNodes[0].y : 315;
 
   players = configs.map((cfg, idx) => ({
     id: idx,
@@ -808,16 +803,8 @@ function getActivePlayer() {
 }
 
 // ========================================
-// 6. メッセージ・タップ ＆ HUD折りたたみ・ホーム戻る
+// 6. ホーム戻る ＆ メッセージ・タップ処理
 // ========================================
-function toggleHud() {
-  if (!gameHud || !hudToggleBtn) return;
-  const isCollapsed = gameHud.classList.toggle("collapsed");
-  hudToggleBtn.textContent = isCollapsed ? "▼" : "▲";
-}
-
-if (hudTitleBar) hudTitleBar.addEventListener("click", toggleHud);
-
 function returnToHomeScreen(skipConfirm = false) {
   if (!skipConfirm) {
     const ok = confirm("タイトル画面（ホーム）に戻りますか？\n※現在の対局やルーム通信は終了します。");
@@ -1027,7 +1014,6 @@ function generateBoardNodes() {
   ]);
 
   let poolIndex = 0;
-  // 1. メインルートのノード生成（ID: 0 〜 68）
   boardNodes = path.map((point, index) => {
     const town = getTownByNodeIndex(index);
     let type;
@@ -1059,11 +1045,10 @@ function generateBoardNodes() {
     };
   });
 
-  // 2. 二股分岐ルートのサブマス生成（ID: 69 〜）
   branchRoutes = [];
   BRANCH_DEFINITIONS.forEach(def => {
     const subIds = [];
-    def.nodes.forEach((nInfo, subIdx) => {
+    def.nodes.forEach((nInfo) => {
       const newId = boardNodes.length;
       subIds.push(newId);
       boardNodes.push({
@@ -1077,11 +1062,10 @@ function generateBoardNodes() {
         isBranchSub: true,
         branchId: def.id,
         branchKind: def.kind,
-        nextNodeId: def.endMainId // 仮設定（下で連結）
+        nextNodeId: def.endMainId
       });
     });
 
-    // サブマス同士を連結し、最後のサブマスを合流先のメインマスへつなぐ
     for (let i = 0; i < subIds.length; i++) {
       const currId = subIds[i];
       boardNodes[currId].nextNodeId = (i < subIds.length - 1) ? subIds[i + 1] : def.endMainId;
@@ -1157,7 +1141,7 @@ function updatePieceAnimations() {
 }
 
 // ========================================
-// 9. HUD＆描画（二股分岐道路の描画対応）
+// 9. HUD＆描画
 // ========================================
 function updateHUD() {
   const ap = getActivePlayer();
@@ -1219,7 +1203,7 @@ function resizeCanvas() {
 
 function drawBranchRoads(pulse) {
   branchRoutes.forEach(br => {
-    if (br.kind === "milkyway" && !isNightMode) return; // 天の川ルートは夜モードのみ表示
+    if (br.kind === "milkyway" && !isNightMode) return;
 
     const startNode = boardNodes[br.startMainId];
     const endNode = boardNodes[br.endMainId];
@@ -1235,7 +1219,6 @@ function drawBranchRoads(pulse) {
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
 
-    // 外枠
     ctx.beginPath();
     pts.forEach((pt, idx) => {
       if (idx === 0) ctx.moveTo(pt.x, pt.y);
@@ -1247,7 +1230,6 @@ function drawBranchRoads(pulse) {
       : "rgba(255, 255, 255, 0.85)";
     ctx.stroke();
 
-    // 道路本体
     ctx.beginPath();
     pts.forEach((pt, idx) => {
       if (idx === 0) ctx.moveTo(pt.x, pt.y);
@@ -1257,7 +1239,6 @@ function drawBranchRoads(pulse) {
     ctx.strokeStyle = br.kind === "milkyway" ? "#6a1b9a" : "#e65100";
     ctx.stroke();
 
-    // 中央破線
     ctx.beginPath();
     pts.forEach((pt, idx) => {
       if (idx === 0) ctx.moveTo(pt.x, pt.y);
@@ -1306,10 +1287,8 @@ function draw() {
 
   const pulse = (Math.sin(Date.now() / 180) + 1) / 2;
 
-  // 1. 二股分岐ルート（近道・天の川）を先に描画
   drawBranchRoads(pulse);
 
-  // 2. メインルートの道路を描画
   if (boardNodes.length >= MAIN_NODES_COUNT) {
     const roadWidth = 22;
 
@@ -1357,11 +1336,9 @@ function draw() {
     ctx.setLineDash([]);
   }
 
-  // 3. マス（メイン＋分岐サブマス）の描画
   const selfP = players[myPlayerIndex] || getActivePlayer();
 
   for (const node of boardNodes) {
-    // 夜モード前の天の川サブマスは非表示
     if (node.branchKind === "milkyway" && !isNightMode) continue;
 
     const nodeRadius = node.isBranchSub ? 14 : 17;
@@ -1403,7 +1380,6 @@ function draw() {
     else if (node.type === "card") ctx.fillText("🎴", node.x, node.y);
     else if (node.type === "branch") ctx.fillText("🪧", node.x, node.y);
 
-    // メインルートの市町村・駅名ラベル描画
     if (!node.isBranchSub) {
       const prevNode = boardNodes[(node.id - 1 + MAIN_NODES_COUNT) % MAIN_NODES_COUNT];
       const isMunicipalityStart = !prevNode || prevNode.municipality !== node.municipality;
@@ -1431,7 +1407,6 @@ function draw() {
     }
   }
 
-  // 4. プレイヤーコマの描画
   const drawOrder = [0, 1, 2, 3].sort((a, b) => (a === turnPlayerIndex ? 1 : b === turnPlayerIndex ? -1 : 0));
 
   drawOrder.forEach(idx => {
@@ -1509,7 +1484,6 @@ function gameLoop() {
 // 10. ミッション作成（プレイヤー個別管理）
 // ========================================
 function createMissionForPlayer(p, customPrefix = null) {
-  // メインルートのうち分岐マス・赤マス以外を配達先候補にする
   let candidates = boardNodes.filter(node => {
     if (node.isBranchSub || node.type === "branch" || node.type === "red") return false;
     if (p.position < MAIN_NODES_COUNT) {
@@ -1623,12 +1597,10 @@ function applyBranchSelection(choice, branchDef) {
   branchPromptHandledAtNode = p.position;
 
   if (choice === "branch" && branchDef.subNodeIds && branchDef.subNodeIds.length > 0) {
-    // 分岐ルートの最初のサブマスへ1歩進む
     p.position = branchDef.subNodeIds[0];
     remainingSteps--;
     setMessageWithTap(`🪧 ${p.name} は『${branchDef.name}』へ進んだ！（残り${remainingSteps}マス）`, null);
   } else {
-    // 通常ルートへ1歩進む
     p.position = (p.position + 1) % MAIN_NODES_COUNT;
     remainingSteps--;
     setMessageWithTap(`➡️ ${p.name} は通常ルートを進んだ！（残り${remainingSteps}マス）`, null);
@@ -1655,7 +1627,6 @@ function movePlayerStep() {
 
   const currentNode = boardNodes[p.position];
 
-  // 分岐地点にいて、まだこのマスで分岐選択をしていない場合
   if (currentNode && currentNode.type === "branch" && branchPromptHandledAtNode !== p.position) {
     const branchDef = getBranchAtMainNode(p.position);
     if (branchDef) {
@@ -1673,7 +1644,6 @@ function movePlayerStep() {
     }
   }
 
-  // 1マス先へ進む（サブマスならサブマスの次へ、メインならメインの次へ）
   p.position = currentNode ? currentNode.nextNodeId : ((p.position + 1) % MAIN_NODES_COUNT);
   remainingSteps--;
 
@@ -1840,7 +1810,7 @@ function checkDelivery() {
 }
 
 // ========================================
-// 12. ターン進行 ＆ 難易度対応Bot AI（分岐ルート走行対応）
+// 12. ターン進行 ＆ 難易度対応Bot AI
 // ========================================
 function checkNightModeToggle() {
   if (currentTurn >= 12 && !isNightMode) {
@@ -1921,7 +1891,6 @@ function startBotTurn(bot) {
       if (!isMatchActive) return;
       if (stepsLeft > 0) {
         const currNode = boardNodes[bot.position];
-        // Botが分岐マスに差し掛かったら50%の確率で近道・天の川ルートに入る
         if (currNode && currNode.type === "branch") {
           const br = getBranchAtMainNode(bot.position);
           if (br && Math.random() < 0.55) {
@@ -2430,7 +2399,6 @@ function closeBranchChoice() {
   if (branchOverlay) { branchOverlay.remove(); branchOverlay = null; }
 }
 
-// 図鑑画面
 function openZukanScreen() {
   if (!zukanGrid) return;
   zukanGrid.innerHTML = "";
@@ -2470,7 +2438,7 @@ function openZukanScreen() {
 }
 
 // ========================================
-// 14. オンラインルーム画面の操作（ホスト作成＆ゲスト参加）
+// 14. オンラインルーム画面の操作
 // ========================================
 function switchRoomTab(mode) {
   if (mode === "host") {
@@ -2571,7 +2539,7 @@ function createHostRoom() {
     if (roomCodeDisplay) roomCodeDisplay.textContent = "通信制限";
     setStatusBox(
       hostStatusMsg,
-      "⚠️ 通信ライブラリが読み込めませんでした。\n学校のWi-Fiの制限で外部通信がブロックされている可能性があります。スマホのテザリングや自宅Wi-Fiで試してみてください！",
+      "⚠️ 通信ライブラリが読み込めませんでした。\n学校のWi-Fiの制限で外部通信がブロックされている可能性があります。",
       true
     );
     return;
@@ -2589,7 +2557,7 @@ function createHostRoom() {
     peerInstance = new Peer(peerId);
   } catch (e) {
     if (roomCodeDisplay) roomCodeDisplay.textContent = "エラー";
-    setStatusBox(hostStatusMsg, "⚠️ 通信の初期化に失敗しました。ページを再読み込みしてください。", true);
+    setStatusBox(hostStatusMsg, "⚠️ 通信の初期化に失敗しました。", true);
     return;
   }
 
@@ -2599,7 +2567,7 @@ function createHostRoom() {
       if (roomCodeDisplay) roomCodeDisplay.textContent = "接続不可";
       setStatusBox(
         hostStatusMsg,
-        "⚠️ 通信サーバーへの接続がタイムアウトしました。\n学校のネットワーク設定で通信が制限されている可能性があります。別のWi-Fi（自宅やスマホのテザリング）なら通信対戦が可能です！",
+        "⚠️ 通信サーバーへの接続がタイムアウトしました。\n学校のネットワーク設定で通信が制限されている可能性があります。",
         true
       );
     }
@@ -2611,7 +2579,7 @@ function createHostRoom() {
     if (roomCodeDisplay) roomCodeDisplay.textContent = currentRoomCode;
     setStatusBox(
       hostStatusMsg,
-      `✅ ルーム作成完了！他の端末から番号「${currentRoomCode}」を入力すると参加できます！\n（1人＋Botのままでも下のボタンですぐ出発できます）`,
+      `✅ ルーム作成完了！他の端末から番号「${currentRoomCode}」を入力すると参加できます！`,
       false
     );
     if (startRoomGameBtn) {
@@ -2638,7 +2606,7 @@ function createHostRoom() {
     if (roomCodeDisplay) roomCodeDisplay.textContent = "エラー";
     setStatusBox(
       hostStatusMsg,
-      `⚠️ 通信エラー（${err.type}）が発生しました。\n学校のWi-Fi制限で通信が止められているか、電波が不安定です。別のWi-Fiで試すか、もう一度「部屋を作成する」を押してください。`,
+      `⚠️ 通信エラー（${err.type}）が発生しました。\n学校のWi-Fi制限で通信が止められている可能性があります。`,
       true
     );
   });
@@ -2652,11 +2620,7 @@ function joinGuestRoom() {
   }
 
   if (typeof Peer === "undefined") {
-    setStatusBox(
-      guestStatusMsg,
-      "⚠️ 通信ライブラリが読み込めませんでした。\n学校のWi-Fi制限で外部通信がブロックされている可能性があります。",
-      true
-    );
+    setStatusBox(guestStatusMsg, "⚠️ 通信ライブラリが読み込めませんでした。", true);
     return;
   }
 
@@ -2678,11 +2642,7 @@ function joinGuestRoom() {
   let isConnected = false;
   connectTimeoutTimer = setTimeout(() => {
     if (!isConnected) {
-      setStatusBox(
-        guestStatusMsg,
-        `⚠️ ルーム #${code} に接続できませんでした。\n・番号が間違っていないか\n・学校のWi-Fi制限で通信が止められていないか\nを確認してください。`,
-        true
-      );
+      setStatusBox(guestStatusMsg, `⚠️ ルーム #${code} に接続できませんでした。`, true);
     }
   }, 8000);
 
@@ -2716,11 +2676,7 @@ function joinGuestRoom() {
 
   peerInstance.on("error", () => {
     if (connectTimeoutTimer) clearTimeout(connectTimeoutTimer);
-    setStatusBox(
-      guestStatusMsg,
-      `❌ ルーム #${code} が見つかりませんでした。番号が合っているか確認してください。`,
-      true
-    );
+    setStatusBox(guestStatusMsg, `❌ ルーム #${code} が見つかりませんでした。`, true);
   });
 }
 
