@@ -123,59 +123,57 @@ const MAX_TURNS = 20;
 const STORAGE_KEY = "tottori_delivery_save_v1";
 const PEER_PREFIX = "tottori-delivery-room-";
 
-// 二股分岐ルートの定義（メインマスから分岐し、合流先メインマスへつながる）
 const BRANCH_DEFINITIONS = [
   {
     id: "east_shortcut",
     kind: "shortcut",
-    name: "🌲 若桜・八頭 近道ルート",
+    name: "🌲 若桜・八頭 山越え近道",
     startMainId: 8,
-    endMainId: 16, // 本来8マスかかる区間を3マスでショートカット！
+    endMainId: 16,
     nodes: [
-      { x: 1350, y: 420, type: "blue", municipality: "若桜町", area: "東部" },
-      { x: 1270, y: 465, type: "card", municipality: "八頭町", area: "東部" },
-      { x: 1185, y: 505, type: "red", municipality: "鳥取市", area: "東部" }
+      { x: 1360, y: 430, type: "blue", municipality: "若桜町", area: "東部" },
+      { x: 1290, y: 465, type: "card", municipality: "八頭町", area: "東部" },
+      { x: 1220, y: 495, type: "red", municipality: "鳥取市", area: "東部" }
     ]
   },
   {
     id: "central_shortcut",
     kind: "shortcut",
-    name: "🌲 三朝・倉吉 湯けむり近道",
-    startMainId: 19,
-    endMainId: 28, // 本来9マスかかる区間を3マスで倉吉駅へ直行！
+    name: "🌲 三朝・倉吉 温泉近道",
+    startMainId: 20,
+    endMainId: 28,
     nodes: [
-      { x: 520, y: 520, type: "blue", municipality: "三朝町", area: "中部" },
-      { x: 390, y: 515, type: "shop", municipality: "倉吉市", area: "中部" },
-      { x: 265, y: 575, type: "blue", municipality: "倉吉市", area: "中部" }
+      { x: 850, y: 525, type: "blue", municipality: "三朝町", area: "中部" },
+      { x: 750, y: 515, type: "shop", municipality: "倉吉市", area: "中部" },
+      { x: 650, y: 525, type: "blue", municipality: "倉吉市", area: "中部" }
     ]
   },
   {
     id: "west_shortcut",
     kind: "shortcut",
-    name: "🌲 日野・伯耆 山麓ショートカット",
-    startMainId: 36,
-    endMainId: 45, // 本来9マスかかる区間を3マスで境港へ直行！
+    name: "🌲 伯耆・大山 麓ショートカット",
+    startMainId: 35,
+    endMainId: 43,
     nodes: [
-      { x: 270, y: 365, type: "red", municipality: "日野町", area: "西部" },
-      { x: 310, y: 335, type: "blue", municipality: "伯耆町", area: "西部" },
-      { x: 345, y: 310, type: "card", municipality: "米子市", area: "西部" }
+      { x: 265, y: 540, type: "red", municipality: "南部町", area: "西部" },
+      { x: 285, y: 465, type: "blue", municipality: "伯耆町", area: "西部" },
+      { x: 310, y: 390, type: "card", municipality: "米子市", area: "西部" }
     ]
   },
   {
     id: "milkyway_east_west",
     kind: "milkyway",
     name: "🌌 星取県・天の川超特急ルート",
-    startMainId: 58, // 12ターン目以降に開通する超ショートカット！
-    endMainId: 4,   // 鳥取市〜岩美町へ一気にワープ級ショートカット（15マス分を4マスで突破）
+    startMainId: 58,
+    endMainId: 3,
     nodes: [
-      { x: 1120, y: 320, type: "blue", municipality: "北栄町", area: "中部" },
-      { x: 1210, y: 265, type: "card", municipality: "湯梨浜町", area: "中部" },
-      { x: 1310, y: 235, type: "blue", municipality: "鳥取市", area: "東部" },
-      { x: 1410, y: 245, type: "blue", municipality: "岩美町", area: "東部" }
+      { x: 1080, y: 315, type: "blue", municipality: "北栄町", area: "中部" },
+      { x: 1185, y: 275, type: "card", municipality: "湯梨浜町", area: "中部" },
+      { x: 1295, y: 245, type: "blue", municipality: "鳥取市", area: "東部" },
+      { x: 1405, y: 255, type: "blue", municipality: "岩美町", area: "東部" }
     ]
   }
 ];
-
 const BOT_DIFFICULTY_CONFIG = {
   easy: {
     label: "🌱やさしい",
@@ -205,10 +203,10 @@ const BOT_DIFFICULTY_CONFIG = {
 
 const GARAGE_SPOT_MAP = {
   0: "鳥取駅",
-  28: "倉吉駅",
-  45: "境港",
-  48: "米子駅",
-  60: "道の駅 琴の浦"
+  27: "倉吉駅",
+  42: "米子駅",
+  46: "境港",
+  55: "道の駅 琴の浦"
 };
 
 const VEHICLE_DATA = [
@@ -371,17 +369,22 @@ const NODE_COLORS = {
 };
 
 const routeAnchors = [
-  [1220, 320], [1300, 295], [1385, 280], [1465, 285], [1510, 330], [1510, 395],
-  [1495, 450], [1455, 490], [1395, 480], [1345, 515], [1285, 545], [1210, 565],
-  [1130, 575], [1050, 580], [970, 580], [890, 580], [820, 575], [750, 570],
-  [680, 565], [610, 565], [540, 565], [470, 565], [400, 565], [350, 600],
-  [300, 650], [250, 690], [215, 710], [180, 690], [170, 650], [180, 610],
-  [195, 570], [200, 530], [225, 490], [225, 450], [220, 410], [215, 375],
-  [220, 345], [250, 325], [235, 300], [220, 275], [215, 250], [220, 225],
-  [250, 235], [280, 260], [315, 280], [350, 290], [420, 295], [490, 305],
-  [540, 320], [610, 335], [680, 350], [750, 370], [820, 390], [880, 405],
-  [915, 425], [940, 450], [965, 470], [1000, 465], [1035, 445], [1070, 420],
-  [1100, 390], [1135, 365], [1175, 340], [1220, 320]
+  // 東部（鳥取市 ➔ 岩美町 ➔ 若桜町 ➔ 智頭町 ➔ 八頭町 ➔ 鳥取市南）
+  [1215, 315], [1305, 290], [1395, 280], [1475, 295], [1510, 355],
+  [1495, 425], [1445, 480], [1375, 515], [1295, 545], [1215, 565],
+  [1135, 575],
+  // 中部南側（三朝町 ➔ 倉吉市 ➔ 江府町方面へ）
+  [1045, 580], [955, 580], [865, 580], [775, 575], [685, 570],
+  [595, 570], [515, 585],
+  // 西部南側〜内陸（江府町 ➔ 日南町 ➔ 日野町 ➔ 南部町 ➔ 伯耆町）
+  [435, 610], [355, 645], [275, 685], [210, 695], [180, 645],
+  [185, 575], [195, 505], [205, 435],
+  // 西部北側〜弓ヶ浜半島（米子市 ➔ 境港市 ➔ 日吉津村 ➔ 大山町）
+  [215, 365], [220, 305], [220, 245], [255, 255], [295, 285],
+  [355, 295], [435, 305], [515, 320],
+  // 中部北側〜東部へ戻る（琴浦町 ➔ 北栄町 ➔ 湯梨浜町 ➔ 鳥取市：凹みのない滑らかな曲線）
+  [605, 335], [695, 355], [785, 375], [875, 395], [965, 400],
+  [1055, 380], [1135, 350], [1215, 315]
 ];
 
 const PIECE_COLORS = ["#00c878", "#ff3366", "#ffd700", "#b366ff"];
@@ -972,21 +975,20 @@ function getTownByNodeIndex(id) {
   if (id <= 17) return { name: "鳥取市", area: "東部" };
 
   if (id <= 21) return { name: "三朝町", area: "中部" };
-  if (id <= 24) return { name: "湯梨浜町", area: "中部" };
-  if (id <= 29) return { name: "倉吉市", area: "中部" };
+  if (id <= 28) return { name: "倉吉市", area: "中部" };
 
-  if (id <= 32) return { name: "江府町", area: "西部" };
-  if (id <= 35) return { name: "日南町", area: "西部" };
-  if (id <= 38) return { name: "日野町", area: "西部" };
-  if (id <= 41) return { name: "南部町", area: "西部" };
-  if (id <= 43) return { name: "伯耆町", area: "西部" };
-  if (id <= 46) return { name: "境港市", area: "西部" };
-  if (id <= 49) return { name: "米子市", area: "西部" };
-  if (id <= 51) return { name: "日吉津村", area: "西部" };
-  if (id <= 54) return { name: "大山町", area: "西部" };
+  if (id <= 31) return { name: "江府町", area: "西部" };
+  if (id <= 34) return { name: "日南町", area: "西部" };
+  if (id <= 36) return { name: "日野町", area: "西部" };
+  if (id <= 38) return { name: "南部町", area: "西部" };
+  if (id <= 40) return { name: "伯耆町", area: "西部" };
+  if (id <= 43) return { name: "米子市", area: "西部" };
+  if (id <= 47) return { name: "境港市", area: "西部" };
+  if (id <= 49) return { name: "日吉津村", area: "西部" };
+  if (id <= 52) return { name: "大山町", area: "西部" };
 
-  if (id <= 58) return { name: "琴浦町", area: "中部" };
-  if (id <= 61) return { name: "北栄町", area: "中部" };
+  if (id <= 56) return { name: "琴浦町", area: "中部" };
+  if (id <= 60) return { name: "北栄町", area: "中部" };
   if (id <= 64) return { name: "湯梨浜町", area: "中部" };
   return { name: "鳥取市", area: "東部" };
 }
